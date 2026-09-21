@@ -17,6 +17,11 @@ export class Renderer {
         this.lastMouseX = 0;
         this.lastMouseY = 0;
 
+        // Перехватчик ввода для инструментов редактирования (см. OrbitTool).
+        // Если onMouseDown вернёт true — событие считается поглощённым
+        // и камера не начинает панорамирование.
+        this.inputHandler = null;
+
         this.resize();
         window.addEventListener('resize', () => this.resize());
         this.setupCameraControls();
@@ -204,15 +209,20 @@ export class Renderer {
             const worldX = (mouseX - this.offsetX) / this.zoom;
             const worldY = (mouseY - this.offsetY) / this.zoom;
 
+            // ИСПРАВЛЕНО: клампим ПОСЛЕ умножения, иначе границы не работают
             const zoomAmount = e.deltaY > 0 ? 0.9 : 1.1;
-            this.zoom = Math.max(0.05, Math.min(this.zoom, 10)); 
-            this.zoom *= zoomAmount;
+            this.zoom = Math.max(0.005, Math.min(this.zoom * zoomAmount, 50));
 
             this.offsetX = mouseX - worldX * this.zoom;
             this.offsetY = mouseY - worldY * this.zoom;
         });
 
         this.canvas.addEventListener('mousedown', (e) => {
+            // Инструменты редактирования имеют приоритет над камерой
+            if (this.inputHandler && this.inputHandler.onMouseDown && this.inputHandler.onMouseDown(e)) {
+                e.preventDefault();
+                return;
+            }
             if (e.button === 0 || e.button === 1) { 
                 this.isDragging = true;
                 this.lastMouseX = e.clientX;
@@ -221,12 +231,14 @@ export class Renderer {
             }
         });
 
-        window.addEventListener('mouseup', () => {
+        window.addEventListener('mouseup', (e) => {
+            if (this.inputHandler && this.inputHandler.onMouseUp) this.inputHandler.onMouseUp(e);
             this.isDragging = false;
             this.canvas.style.cursor = 'crosshair'; 
         });
 
         window.addEventListener('mousemove', (e) => {
+            if (this.inputHandler && this.inputHandler.onMouseMove) this.inputHandler.onMouseMove(e);
             if (this.isDragging) {
                 const dx = e.clientX - this.lastMouseX;
                 const dy = e.clientY - this.lastMouseY;

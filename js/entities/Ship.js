@@ -115,9 +115,15 @@ export class Ship extends CelestialBody {
 
     checkSoITransitions(time, systemEntities) {
         let targetParent = null;
-        let minSoI = Infinity;
 
-        // 1. Проверяем ВХОД в чужую SoI
+        // ИСПРАВЛЕНО: отсчёт идёт от SoI ТЕКУЩЕГО родителя, а не от Infinity.
+        // Раньше корабль на орбите луны каждый кадр «видел», что он также
+        // находится внутри SoI планеты, и перепрыгивал туда, а на следующем
+        // кадре возвращался обратно — бесконечный дребезг родителей.
+        // Вход засчитывается только в СФЕРУ ГЛУБЖЕ текущей.
+        let minSoI = this.parent ? this.parent.soi : Infinity;
+
+        // 1. Проверяем ВХОД в более глубокую SoI
         for (const body of systemEntities) {
             // Нельзя войти в себя, в другие корабли или в своего текущего родителя
             if (body.type === 'ship' || body === this || body === this.parent) continue;
@@ -220,7 +226,9 @@ export class Ship extends CelestialBody {
             path.push({ x: absPos.x, y: absPos.y, parentName: dummyParent.name });
             
             let newParent = null;
-            let minSoI = Infinity;
+            // ИСПРАВЛЕНО: тот же дребезг ломал и прогноз траектории —
+            // путь усыпался ложными метками ENCOUNTER на каждом шаге.
+            let minSoI = dummyParent.soi;
             
             for (const body of systemEntities) {
                 if (body.type === 'ship' || body === dummyParent) continue;

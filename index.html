@@ -30,6 +30,20 @@
                     <p>Time: <span id="ui-time">0.0</span></p>
                     <p>Warp: <span id="ui-warp">1</span>x</p>
                     <button id="btn-view-mode" class="btn" style="margin-top: 10px; width: 100%; border-color: #00ffcc; color: #00ffcc;">VIEW: GLOBAL (GM)</button>
+                        <button id="btn-nav-tool" class="btn" style="width: 100%; margin-top: 10px; margin-bottom: 8px; border-color: #ffaa00; color: #ffaa00;">[ NAV-EDIT: ВЫКЛ ]</button>
+                        <div id="nav-tool-opts" class="insp-hidden" style="margin-bottom: 15px;">
+                            <label class="insp-f insp-wide" style="font-size: 10px;">СКОРОСТЬ ПРИ ТЕЛЕПОРТЕ
+                                <select id="sel-tp-mode" class="insp-input">
+                                    <option value="circular">КРУГОВАЯ ОРБИТА В ТОЧКЕ</option>
+                                    <option value="preserve">СОХРАНИТЬ ВЕКТОР СКОРОСТИ</option>
+                                </select>
+                            </label>
+                            <p style="font-size: 10px; opacity: 0.6; margin-top: 6px; line-height: 1.5;">
+                                ЛКМ — перенос тела<br>
+                                SHIFT+ЛКМ — вектор орбиты<br>
+                                CTRL — снап угла 15°
+                            </p>
+                        </div>
                         <button id="btn-editor" style="width: 100%; margin-bottom: 15px; padding: 10px; background: #00ffaa; color: #000; font-weight: bold; cursor: pointer;">[ ОТКРЫТЬ РЕДАКТОР СИСТЕМЫ ]</button>
                         <button id="btn-copy-telemetry" class="btn" style="width: 100%; margin-bottom: 15px; border-color: #ffaa00; color: #ffaa00;">[ СКОПИРОВАТЬ ТЕЛЕМЕТРИЮ ]</button>
                         <input type="file" id="import-file" style="display: none;" accept=".json">
@@ -51,8 +65,10 @@
                     <h3>SELECTED TARGET</h3>
                     <p>ID: <span id="tgt-name">---</span></p>
                     <p>CLASS: <span id="tgt-type">---</span></p>
+
+                    <!-- Инлайновый редактор параметров выделенного объекта -->
+                    <div id="inspector"></div>
                     
-                    <!-- Замени старый <div id="maneuver-ui"...> на этот: -->
                     <div id="maneuver-ui" style="display: none; margin-top: 15px; border-top: 1px solid var(--accent-dim); padding-top: 10px;">
                         <p style="color: #ffaa00; font-size: 11px; margin-bottom: 5px;">MANEUVER PLANNER</p>
                         <div style="display: flex; gap: 5px; flex-direction: column;">

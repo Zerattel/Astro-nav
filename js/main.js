@@ -4,6 +4,8 @@ import { TimeManager } from './engine/TimeManager.js';
 import { CelestialBody } from './entities/CelestialBody.js';
 import { Ship } from './entities/Ship.js';
 import { Editor } from './ui/Editor.js';
+import { Inspector } from './ui/Inspector.js';
+import { OrbitTool } from './ui/OrbitTool.js';
 import { generateOrbitPath, getTimeAtAnomaly } from './physics/Kepler.js';
 
 const renderer = new Renderer('star-map');
@@ -53,7 +55,7 @@ const p3 = new CelestialBody("Pluto-X", "planet", 4, sun, 800, 0.7, 500, Math.PI
 
 const ship1 = new Ship("UNS-Ares", "Корвет", p2, 70, 0, 0); 
 const ship2 = new Ship("Trident-9", "Фрегат", sun, 300, 0.4, 0, Math.PI);
-p2.spriteClass = 'GAS_GIANT'; 
+p2.spriteClass = 'GASGIANT'; // ИСПРАВЛЕНО: ключ в библиотеке спрайтов без подчёркивания
 p2.color = '#000000';
 let systemEntities = [sun, p1, p2, m1, p3, ship1, ship2];
 
@@ -82,6 +84,8 @@ const chkPredict = document.getElementById('chk-predict');
 
 // UI Выделенной цели
 let selectedEntity = null;
+let inspector = null;   // инлайновый редактор в сайдбаре
+let orbitTool = null;   // инструмент телепортации / вектора орбиты
 const panelTarget = document.getElementById('panel-target');
 const tgtName = document.getElementById('tgt-name');
 const tgtType = document.getElementById('tgt-type');
@@ -92,11 +96,13 @@ uiTrackedCount.innerText = systemEntities.length;
 function updateUI() {
     if (!selectedEntity) {
         panelTarget.style.display = 'none';
+        if (inspector) inspector.setEntity(null);
         return;
     }
     
     panelTarget.style.display = 'block';
     tgtName.innerText = selectedEntity.name;
+    if (inspector) inspector.setEntity(selectedEntity);
     
     // Рассчитываем текущую скорость объекта (гипотенуза векторов vx и vy)
     const velocityGU = Math.hypot(selectedEntity.vx, selectedEntity.vy);
@@ -138,6 +144,68 @@ const editor = new Editor(systemEntities, timeManager, () => {
         populateEntitySelect();
     }
 });
+
+// --- ИНЛАЙНОВЫЙ ИНСПЕКТОР И ИНСТРУМЕНТ ОРБИТ ---
+
+// Общий колбэк на любое структурное изменение системы: подчищает повисшие
+// ссылки (объект мог быть пересоздан при смене типа или удалён) и обновляет UI.
+function onSystemChanged() {
+    if (selectedEntity && !systemEntities.includes(selectedEntity)) selectedEntity = null;
+    if (viewObserver && !systemEntities.includes(viewObserver)) {
+        viewObserver = null;
+        btnViewMode.innerText = "VIEW: GLOBAL (GM)";
+        btnViewMode.style.borderColor = "#00ffcc";
+        btnViewMode.style.color = "#00ffcc";
+    }
+    uiTrackedCount.innerText = systemEntities.length;
+    populateEntitySelect();
+}
+
+function setSelectedEntity(entity) {
+    selectedEntity = entity;
+    updateUI();
+}
+
+inspector = new Inspector(document.getElementById('inspector'), {
+    getEntities: () => systemEntities,
+    timeManager,
+    onChange: onSystemChanged,
+    setSelected: (e) => { selectedEntity = e; },
+    bodySprites: renderer.bodySprites,
+    shipSprites: renderer.shipSprites,
+    guToKm: GU_TO_KM
+});
+
+orbitTool = new OrbitTool({
+    renderer,
+    timeManager,
+    getEntities: () => systemEntities,
+    getSelected: () => selectedEntity,
+    setSelected: setSelectedEntity,
+    isGlobalView: () => viewObserver === null,
+    onChange: () => { onSystemChanged(); updateUI(); },
+    guToKm: GU_TO_KM
+});
+
+const btnNavTool = document.getElementById('btn-nav-tool');
+const navToolOpts = document.getElementById('nav-tool-opts');
+const selTpMode = document.getElementById('sel-tp-mode');
+
+btnNavTool.addEventListener('click', () => {
+    const on = !orbitTool.active;
+    orbitTool.setActive(on);
+    btnNavTool.innerText = on ? '[ NAV-EDIT: ВКЛ ]' : '[ NAV-EDIT: ВЫКЛ ]';
+    btnNavTool.classList.toggle('active', on);
+    navToolOpts.classList.toggle('insp-hidden', !on);
+});
+
+selTpMode.addEventListener('change', () => orbitTool.setVelocityMode(selTpMode.value));
+
+// Escape отменяет текущую тягу, не применяя изменений
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && orbitTool) orbitTool.cancel();
+});
+
 function populateEntitySelect() {
     if (!entitySelect) return; // Защита: если элемента нет в HTML, просто игнорируем
     entitySelect.innerHTML = '';
@@ -160,6 +228,13 @@ if (entitySelect) {
 
 // --- ОБРАБОТКА КЛИКОВ (ВЫДЕЛЕНИЕ ОБЪЕКТОВ) ---
 renderer.canvas.addEventListener('click', (e) => {
+    // После перетаскивания инструментом NAV-EDIT браузер всё равно шлёт click.
+    // Гасим его, иначе выделение сбросится сразу после редактирования орбиты.
+    if (orbitTool && orbitTool.consumedClick) {
+        orbitTool.consumedClick = false;
+        return;
+    }
+
     // Получаем координаты клика относительно канваса
     const rect = renderer.canvas.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
@@ -385,25 +460,10 @@ warpButtons.forEach(btn => {
     });
 });
 
-btnBurn.addEventListener('click', () => {
-    if (!selectedEntity || selectedEntity.type !== 'ship') return;
-    
-    const courseDeg = parseFloat(inpCourse.value);
-    const courseRad = courseDeg * (Math.PI / 180);
-    
-    // Читаем ввод в км/с и переводим в игровые единицы скорости
-    const dvKmS = parseFloat(inpDv.value);
-    const dvGU = dvKmS / GU_TO_KM; 
-    
-    const delaySec = parseFloat(inpDelay.value);
-    
-    selectedEntity.maneuverNodes.push({
-        time: timeManager.time + delaySec,
-        dvX: Math.cos(courseRad) * dvGU,
-        dvY: Math.sin(courseRad) * dvGU,
-        description: `BURN ${dvKmS} km/s` // Сохраняем красивое значение для логов
-    });
-});
+// УДАЛЕНО: второй обработчик btn-burn. Он пушил узел со схемой {time, dvX, dvY},
+// которую updatePosition() не понимает (она читает executionTime), и трактовал
+// поле DELTA-V как км/с, тогда как первый обработчик читает его как GU.
+// Единственный корректный обработчик определён выше и использует planManeuver().
 
 chkRadar.addEventListener('change', () => selectedEntity?.toggleRadar(timeManager.time));
 chkMag.addEventListener('change', () => selectedEntity?.toggleMag(timeManager.time));
@@ -589,6 +649,10 @@ function renderLoop() {
             }
         }
     });
+    // Оверлей инструмента редактирования — поверх тел, под линейкой масштаба
+    if (orbitTool) orbitTool.draw();
+    if (inspector) inspector.refresh();
+
     renderer.drawScaleRuler(C_SPEED);
     requestAnimationFrame(renderLoop);
 }

@@ -43,6 +43,21 @@ export class CelestialBody {
     }
 }
 
+    /**
+     * Записывает текущие орбитальные параметры в журнал истории.
+     * Нужно для корректной отрисовки с задержкой света после ЛЮБОГО
+     * изменения орбиты — включая ручное редактирование и телепортацию.
+     * Ship переопределяет этот метод, дописывая состояние сенсоров.
+     */
+    commitStateToHistory(exactTime) {
+        this.orbitalHistory.push({
+            time: exactTime,
+            a: this.a, e: this.e, omega: this.omega,
+            offset: this.offset, period: this.period,
+            direction: this.direction
+        });
+    }
+
     getHistoricalState(time) {
         // Идем с конца массива к началу, ищем ближайшее прошлое
         for (let i = this.orbitalHistory.length - 1; i >= 0; i--) {

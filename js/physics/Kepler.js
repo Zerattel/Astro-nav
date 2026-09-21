@@ -152,3 +152,24 @@ export function getTimeAtAnomaly(theta, period, e, offset, direction, currentTim
         return Math.max(currentTime, t); // На гиперболе точка проходится лишь однажды
     }
 }
+/**
+ * Обратная операция к calculateTrueAnomaly: по истинной аномалии theta
+ * возвращает временной сдвиг offset такой, что в момент `time` тело будет
+ * находиться ровно в этой точке орбиты.
+ *
+ * Формулы должны совпадать с cartesianToKepler — иначе редактирование
+ * положения по ν начнёт «уезжать» относительно физики.
+ */
+export function offsetFromTrueAnomaly(theta, e, period, direction = 1, time = 0) {
+    let M;
+    if (e < 1) {
+        const E = Math.atan2(Math.sqrt(1 - e * e) * Math.sin(theta), e + Math.cos(theta));
+        M = E - e * Math.sin(E);
+    } else {
+        let H_val = Math.sqrt((e - 1) / (e + 1)) * Math.tan(theta / 2);
+        H_val = Math.max(-0.9999, Math.min(0.9999, H_val));
+        const H = 2 * Math.atanh(H_val);
+        M = e * Math.sinh(H) - H;
+    }
+    return (M / (Math.PI * 2)) * period - (time * direction);
+}

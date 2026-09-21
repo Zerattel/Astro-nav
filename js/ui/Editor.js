@@ -1,6 +1,7 @@
 // js/ui/Editor.js
 import { CelestialBody } from '../entities/CelestialBody.js';
 import { Ship } from '../entities/Ship.js';
+import { attachToParent, detachFromParent, refreshOrbitalDerived, convertEntityType } from '../engine/SystemOps.js';
 
 export class Editor {
     constructor(entitiesArray, timeManager, onUpdateCallback) {
@@ -119,6 +120,16 @@ export class Editor {
 
         document.getElementById('ed-save').onclick = () => this.saveForm();
         document.getElementById('ed-delete').onclick = () => {
+            const victim = this.entities[this.selectedEntityIndex];
+            // Детей удаляемого тела поднимаем к его родителю, чтобы не оставить
+            // в дереве висящие ссылки на несуществующий объект.
+            if (victim) {
+                for (const child of victim.children.slice()) {
+                    attachToParent(child, victim.parent);
+                    refreshOrbitalDerived(child);
+                }
+                detachFromParent(victim);
+            }
             this.entities.splice(this.selectedEntityIndex, 1);
             this.renderList();
             this.formContainer.innerHTML = '';
@@ -145,7 +156,7 @@ export class Editor {
     }
 
     saveForm() {
-        const entity = this.entities[this.selectedEntityIndex];
+        let entity = this.entities[this.selectedEntityIndex];
         
         entity.name = document.getElementById('ed-name').value;
         const newType = document.getElementById('ed-type').value;
@@ -164,12 +175,23 @@ export class Editor {
         entity.e = readNumber('ed-e', entity.e);
         entity.omega = readNumber('ed-omega', entity.omega);
         
+        // ИСПРАВЛЕНО: раньше здесь просто писалось entity.parent = ...,
+        // из-за чего массивы children у обоих родителей оставались неверными
+        // и рекурсивный updatePosition() переставал доходить до объекта.
         const parentIdx = document.getElementById('ed-parent').value;
-        entity.parent = parentIdx !== 'null' ? this.entities[parentIdx] : null;
+        attachToParent(entity, parentIdx !== 'null' ? this.entities[parentIdx] : null);
 
-        // Если тип изменился на корабль, нам по хорошему нужно пересоздать объект,
-        // но чтобы не ломать ссылки, просто насильно меняем тип и добавляем свойства.
-        entity.type = newType;
+        // ИСПРАВЛЕНО: смена типа корабль <-> не корабль пересоздаёт объект
+        // нужным классом, иначе бывшая планета остаётся без maneuverNodes
+        // и без обработки переходов между сферами влияния.
+        if (newType !== entity.type) {
+            entity = convertEntityType(entity, newType, this.entities, this.timeManager ? this.timeManager.time : 0);
+        }
+
+        // ИСПРАВЛЕНО: период и SoI пересчитываются после правки a / массы,
+        // иначе орбита рисуется новая, а движение идёт по старому периоду.
+        refreshOrbitalDerived(entity);
+
         if (newType === 'ship') {
             // Поля ship-специфичны и гарантированно есть в DOM, так как блок
             // #ed-type-specific перерисовывается при каждой смене типа (см. renderForm).

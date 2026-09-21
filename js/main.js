@@ -65,6 +65,7 @@ const btnRand = document.getElementById('btn-rand');
 const warpButtons = document.querySelectorAll('.btn-warp');
 const uiTrackedCount = document.getElementById('ui-tracked-count');
 const btnBurn = document.getElementById('btn-burn');
+const btnCopyTelemetry = document.getElementById('btn-copy-telemetry');
 const inpCourse = document.getElementById('inp-course');
 const inpDv = document.getElementById('inp-dv');
 const inpDelay = document.getElementById('inp-delay');
@@ -126,7 +127,7 @@ function updateUI() {
     }
 }
 
-const editor = new Editor(systemEntities, () => {
+const editor = new Editor(systemEntities, timeManager, () => {
     if (!systemEntities.includes(selectedEntity)) {
         selectedEntity = systemEntities.find(e => e.type === 'ship') || systemEntities[0];
         // viewObserver только для кораблей — звезда как наблюдатель ломает светозадержку
@@ -257,6 +258,95 @@ btnBurn.addEventListener('click', () => {
         setTimeout(() => btnBurn.innerText = "UPLOAD NODE", 1500);
     }
 });
+
+// --- ТЕЛЕМЕТРИЯ (ЭКСПОРТ В ТЕКСТ, СИ) ---
+
+// Строит полный текстовый отчёт по системе: время, положения и скорости всех
+// тел в реальных единицах СИ (км, км/с), плюс орбитальные и сенсорные данные.
+// Используются истинные (не задержанные светом) координаты — это отчёт для ГМа.
+function generateTelemetryReport() {
+    const lines = [];
+    const now = new Date();
+
+    lines.push('=== ASTRO-NAV: ТЕЛЕМЕТРИЯ СИСТЕМЫ ===');
+    lines.push(`ВРЕМЯ СИМУЛЯЦИИ: ${formatTime(timeManager.time)} (${timeManager.time.toFixed(2)} с)`);
+    lines.push(`СФОРМИРОВАНО: ${now.toISOString()}`);
+    lines.push(`ОБЪЕКТОВ В СИСТЕМЕ: ${systemEntities.length}`);
+    lines.push(`МАСШТАБ: 1 GU = ${GU_TO_KM.toLocaleString('ru-RU')} км, C = ${C_SPEED} GU/с`);
+    lines.push('-'.repeat(64));
+
+    systemEntities.forEach(entity => {
+        const posXkm = entity.x * GU_TO_KM;
+        const posYkm = entity.y * GU_TO_KM;
+        const vel = entity.getAbsoluteVelocityAtTime(timeManager.time);
+        const velMag = Math.hypot(vel.vx, vel.vy);
+
+        lines.push(`[${entity.type.toUpperCase()}] ${entity.name}`);
+        lines.push(`  РОДИТЕЛЬ: ${entity.parent ? entity.parent.name : '--- (ЦЕНТР СИСТЕМЫ)'}`);
+        lines.push(`  ПОЗИЦИЯ (абс.): X=${Math.round(posXkm).toLocaleString('ru-RU')} км, Y=${Math.round(posYkm).toLocaleString('ru-RU')} км`);
+        lines.push(`  СКОРОСТЬ: ${formatVelocity(velMag)}`);
+        lines.push(`  МАССА (mu): ${entity.mu}`);
+
+        if (entity.parent) {
+            const distToParent = Math.hypot(entity.x - entity.parent.x, entity.y - entity.parent.y);
+            const direction = entity.direction >= 0 ? 'ПРЯМОЕ' : 'ОБРАТНОЕ';
+            lines.push(`  ДИСТАНЦИЯ ОТ РОДИТЕЛЯ: ${formatDistance(distToParent)}`);
+            lines.push(`  ОРБИТА: a=${entity.a} GU (${Math.round(entity.a * GU_TO_KM).toLocaleString('ru-RU')} км), e=${entity.e.toFixed(3)}, период=${formatTime(entity.period)}, направление=${direction}`);
+        }
+
+        if (entity.type === 'ship') {
+            const headingDeg = (entity.heading * 180 / Math.PI).toFixed(1);
+            lines.push(`  КЛАСС КОРАБЛЯ: ${entity.shipClass}`);
+            lines.push(`  КУРС: ${headingDeg}°`);
+            lines.push(`  СЕНСОРЫ: RADAR=${entity.radarActive ? 'ON' : 'OFF'} (${entity.radarRange} GU), LADAR=${entity.ladarActive ? 'ON' : 'OFF'} (AZ ${entity.ladarAzimuth}°), MAG=${entity.magActive ? 'ON' : 'OFF'} (${entity.magRange} GU)`);
+            lines.push(`  СИГНАТУРЫ: GRAV=${entity.gravSignature ? 'ON' : 'OFF'}, THERMAL=${entity.thermalSignature ? 'ON' : 'OFF'}`);
+        } else if (entity.spriteClass) {
+            lines.push(`  СПРАЙТ-КЛАСС: ${entity.spriteClass}`);
+        }
+        if (entity.color) lines.push(`  ЦВЕТ: ${entity.color}`);
+
+        lines.push('-'.repeat(64));
+    });
+
+    return lines.join('\n');
+}
+
+// Копирует текст в буфер обмена. Основной путь — Clipboard API,
+// с фоллбеком через скрытый textarea на случай его недоступности.
+function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            resolve();
+        } catch (err) {
+            reject(err);
+        }
+    });
+}
+
+if (btnCopyTelemetry) {
+    btnCopyTelemetry.addEventListener('click', () => {
+        const report = generateTelemetryReport();
+        const originalText = btnCopyTelemetry.innerText;
+        copyTextToClipboard(report).then(() => {
+            btnCopyTelemetry.innerText = "[ СКОПИРОВАНО ]";
+            setTimeout(() => btnCopyTelemetry.innerText = originalText, 1500);
+        }).catch(() => {
+            alert("Не удалось скопировать телеметрию в буфер обмена.");
+        });
+    });
+}
 
 btnViewMode.addEventListener('click', () => {
     if (viewObserver === null) {

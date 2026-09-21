@@ -3,8 +3,9 @@ import { CelestialBody } from '../entities/CelestialBody.js';
 import { Ship } from '../entities/Ship.js';
 
 export class Editor {
-    constructor(entitiesArray, onUpdateCallback) {
+    constructor(entitiesArray, timeManager, onUpdateCallback) {
         this.entities = entitiesArray;
+        this.timeManager = timeManager;
         this.onUpdate = onUpdateCallback;
         this.selectedEntityIndex = null;
 
@@ -89,29 +90,17 @@ export class Editor {
                 </select>
             </div>
             <div style="display:flex; gap:10px;">
-                <div class="form-group" style="flex:1;"><label>РАДИУС / РАЗМЕР</label><input type="number" id="ed-radius" value="${entity.radius}"></div>
-                <div class="form-group" style="flex:1;"><label>МАССА</label><input type="number" id="ed-mass" value="${entity.mass || 0}"></div>
+                <div class="form-group" style="flex:1;"><label>РАДИУС / РАЗМЕР</label><input type="number" id="ed-radius" value="${entity.radius ?? 0}"></div>
+                <div class="form-group" style="flex:1;"><label>МАССА</label><input type="number" id="ed-mass" value="${entity.mu ?? entity.mass ?? 0}"></div>
             </div>
             <div style="display:flex; gap:10px;">
-                <div class="form-group" style="flex:1;"><label>ОРБИТА (A)</label><input type="number" id="ed-a" value="${entity.a}"></div>
-                <div class="form-group" style="flex:1;"><label>ЭКСЦЕНТРИСИТЕТ (E)</label><input type="number" step="0.01" id="ed-e" value="${entity.e}"></div>
-                <div class="form-group" style="flex:1;"><label>ОМЕГА (OMEGA)</label><input type="number" step="0.1" id="ed-omega" value="${entity.omega}"></div>
+                <div class="form-group" style="flex:1;"><label>ОРБИТА (A)</label><input type="number" id="ed-a" value="${entity.a ?? 0}"></div>
+                <div class="form-group" style="flex:1;"><label>ЭКСЦЕНТРИСИТЕТ (E)</label><input type="number" step="0.01" id="ed-e" value="${entity.e ?? 0}"></div>
+                <div class="form-group" style="flex:1;"><label>ОМЕГА (OMEGA)</label><input type="number" step="0.1" id="ed-omega" value="${entity.omega ?? 0}"></div>
             </div>
         `;
 
-        if (entity.type === 'ship') {
-            html += `
-                <hr style="border: 1px solid #333; margin: 15px 0;">
-                <div class="form-group"><label>КЛАСС КОРАБЛЯ (Спрайт)</label><input type="text" id="ed-shipClass" value="${entity.shipClass}"></div>
-                <div style="display:flex; gap:10px;">
-                    <div class="form-group" style="flex:1;"><label>РАДАР (Дал.)</label><input type="number" id="ed-radar" value="${entity.radarRange}"></div>
-                    <div class="form-group" style="flex:1;"><label>ЛАДАР (Дал.)</label><input type="number" id="ed-ladar" value="${entity.ladarRange}"></div>
-                    <div class="form-group" style="flex:1;"><label>МАГ (Дал.)</label><input type="number" id="ed-mag" value="${entity.magRange}"></div>
-                </div>
-            `;
-        } else {
-            html += `<div class="form-group"><label>СПРАЙТ КЛАСС (Опционально)</label><input type="text" id="ed-spriteClass" value="${entity.spriteClass || ''}"></div>`;
-        }
+        html += `<div id="ed-type-specific">${this.renderTypeSpecificFields(entity.type, entity)}</div>`;
 
         html += `
             <button class="btn-save" id="ed-save">СОХРАНИТЬ ИЗМЕНЕНИЯ</button>
@@ -119,6 +108,14 @@ export class Editor {
         `;
 
         this.formContainer.innerHTML = html;
+
+        // При смене типа в селекте сразу перерисовываем специфичные поля
+        // (ship vs. остальные), чтобы saveForm() потом не пытался прочитать
+        // несуществующие в DOM инпуты и не падал с TypeError.
+        document.getElementById('ed-type').onchange = (e) => {
+            document.getElementById('ed-type-specific').innerHTML =
+                this.renderTypeSpecificFields(e.target.value, entity);
+        };
 
         document.getElementById('ed-save').onclick = () => this.saveForm();
         document.getElementById('ed-delete').onclick = () => {
@@ -129,18 +126,43 @@ export class Editor {
         };
     }
 
+    // Рендерит блок полей, специфичных для типа (Корабль vs. остальные).
+    // Вынесено отдельно, чтобы можно было перерисовать этот блок при смене
+    // значения в селекте "ТИП" без полной пересборки формы.
+    renderTypeSpecificFields(type, entity) {
+        if (type === 'ship') {
+            return `
+                <hr style="border: 1px solid #333; margin: 15px 0;">
+                <div class="form-group"><label>КЛАСС КОРАБЛЯ (Спрайт)</label><input type="text" id="ed-shipClass" value="${entity.shipClass || 'DEFAULT'}"></div>
+                <div style="display:flex; gap:10px;">
+                    <div class="form-group" style="flex:1;"><label>РАДАР (Дал.)</label><input type="number" id="ed-radar" value="${entity.radarRange ?? 150}"></div>
+                    <div class="form-group" style="flex:1;"><label>ЛАДАР (Дал.)</label><input type="number" id="ed-ladar" value="${entity.ladarRange ?? 0}"></div>
+                    <div class="form-group" style="flex:1;"><label>МАГ (Дал.)</label><input type="number" id="ed-mag" value="${entity.magRange ?? 50}"></div>
+                </div>
+            `;
+        }
+        return `<div class="form-group"><label>СПРАЙТ КЛАСС (Опционально)</label><input type="text" id="ed-spriteClass" value="${entity.spriteClass || ''}"></div>`;
+    }
+
     saveForm() {
         const entity = this.entities[this.selectedEntityIndex];
         
         entity.name = document.getElementById('ed-name').value;
         const newType = document.getElementById('ed-type').value;
         entity.color = document.getElementById('ed-color').value;
-        entity.radius = parseFloat(document.getElementById('ed-radius').value);
-        entity.mu = parseFloat(document.getElementById('ed-mass').value);
-        
-        entity.a = parseFloat(document.getElementById('ed-a').value);
-        entity.e = parseFloat(document.getElementById('ed-e').value);
-        entity.omega = parseFloat(document.getElementById('ed-omega').value);
+
+        // Числовые поля: если ввод пустой/некорректный (NaN), не затираем
+        // существующее значение мусором — оставляем как было.
+        const readNumber = (id, fallback) => {
+            const parsed = parseFloat(document.getElementById(id).value);
+            return isNaN(parsed) ? fallback : parsed;
+        };
+
+        entity.radius = readNumber('ed-radius', entity.radius);
+        entity.mu = readNumber('ed-mass', entity.mu);
+        entity.a = readNumber('ed-a', entity.a);
+        entity.e = readNumber('ed-e', entity.e);
+        entity.omega = readNumber('ed-omega', entity.omega);
         
         const parentIdx = document.getElementById('ed-parent').value;
         entity.parent = parentIdx !== 'null' ? this.entities[parentIdx] : null;
@@ -149,12 +171,14 @@ export class Editor {
         // но чтобы не ломать ссылки, просто насильно меняем тип и добавляем свойства.
         entity.type = newType;
         if (newType === 'ship') {
-            entity.shipClass = document.getElementById('ed-shipClass').value;
-            entity.radarRange = parseFloat(document.getElementById('ed-radar').value);
-            entity.ladarRange = parseFloat(document.getElementById('ed-ladar').value);
-            entity.magRange = parseFloat(document.getElementById('ed-mag').value);
+            // Поля ship-специфичны и гарантированно есть в DOM, так как блок
+            // #ed-type-specific перерисовывается при каждой смене типа (см. renderForm).
+            entity.shipClass = document.getElementById('ed-shipClass')?.value || entity.shipClass || 'DEFAULT';
+            entity.radarRange = readNumber('ed-radar', entity.radarRange ?? 150);
+            entity.ladarRange = readNumber('ed-ladar', entity.ladarRange ?? 0);
+            entity.magRange = readNumber('ed-mag', entity.magRange ?? 50);
         } else {
-            entity.spriteClass = document.getElementById('ed-spriteClass').value || null;
+            entity.spriteClass = document.getElementById('ed-spriteClass')?.value || null;
             entity.calculateSoI(); // Пересчитываем Сферу Влияния при изменении массы/орбиты
         }
 
@@ -206,16 +230,25 @@ export class Editor {
     }
 
     // --- ЭКСПОРТ / ИМПОРТ ---
-    // --- ЭКСПОРТ / ИМПОРТ ---
+    // Формат файла v2: { version: 2, simTime: <время симуляции>, entities: [...] }
+    // Это позволяет при загрузке восстановить не только орбитальные параметры,
+    // но и точное положение тел на орбитах в момент сохранения.
     exportJSON() {
-        const data = this.entities.map(e => ({
+        const entities = this.entities.map(e => ({
             name: e.name, type: e.type, radius: e.radius,
             parent: e.parent ? e.parent.name : null, 
             // ИСПРАВЛЕНИЕ 1: Строго экспортируем нужные физические свойства
             a: e.a, e: e.e, offset: e.offset, omega: e.omega, mu: e.mu,
+            direction: e.direction,
             color: e.color, spriteClass: e.spriteClass, shipClass: e.shipClass,
             radarRange: e.radarRange, ladarRange: e.ladarRange, magRange: e.magRange
         }));
+
+        const data = {
+            version: 2,
+            simTime: this.timeManager ? this.timeManager.time : 0,
+            entities
+        };
 
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
@@ -232,7 +265,15 @@ export class Editor {
     const reader = new FileReader();
     reader.onload = (e) => {
         try {
-            const data = JSON.parse(e.target.result);
+            const parsed = JSON.parse(e.target.result);
+
+            // Поддержка двух форматов:
+            // - Новый (v2): { version: 2, simTime: N, entities: [...] }
+            // - Старый: просто массив сущностей, без данных о времени.
+            //   В этом случае время симуляции не трогаем — грузится "по старинке".
+            const isNewFormat = !Array.isArray(parsed) && parsed && Array.isArray(parsed.entities);
+            const data = isNewFormat ? parsed.entities : parsed;
+
             this.entities.length = 0;
 
             const dataByName = new Map(data.map(d => [d.name, d]));
@@ -262,6 +303,12 @@ export class Editor {
                 }
                 if (d.color) obj.color = d.color;
 
+                // Восстанавливаем направление обращения (важно для точного положения на орбите)
+                if (d.direction !== undefined) {
+                    obj.direction = d.direction;
+                    obj.orbitalHistory[0].direction = d.direction;
+                }
+
                 created.set(name, obj);
                 this.entities.push(obj);
 
@@ -276,6 +323,12 @@ export class Editor {
             // Стартуем с корневых объектов (без родителя)
             for (const d of data) {
                 if (!d.parent) build(d.name, null);
+            }
+
+            // Восстанавливаем время симуляции (только для нового формата),
+            // чтобы небесные тела оказались ровно там же, где были при сохранении.
+            if (isNewFormat && this.timeManager && typeof parsed.simTime === 'number') {
+                this.timeManager.time = parsed.simTime;
             }
 
             this.renderList();

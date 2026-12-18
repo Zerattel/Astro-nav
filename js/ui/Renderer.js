@@ -400,6 +400,20 @@ export class Renderer {
             this.maskCtx.fill();
             this.maskCtx.lineWidth = 2;
             this.maskCtx.stroke();
+
+            // НОВОЕ: Астероидные пояса/кольца этого тела тоже отбрасывают тень
+            // для радара/ладара — по внешнему радиусу пояса, тем же способом,
+            // что и само тело. ПРИБЛИЖЕНИЕ: пояс на время отрисовки тени
+            // трактуется как сплошной диск радиусом (distance+width) — дырка
+            // внутри пояса на эту тень не влияет. Точная (кольцевая) геометрия
+            // используется отдельно для самой детекции — см. isLineOfSightClear
+            // в main.js и js/physics/Belts.js.
+            if (body.belts && body.belts.length) {
+                for (const belt of body.belts) {
+                    this.eraseBeltShadow(entity.renderX, entity.renderY, body.renderX, body.renderY,
+                                         belt.distance + belt.width);
+                }
+            }
         });
 
         // Возвращаем режим в норму
@@ -407,6 +421,49 @@ export class Renderer {
 
         // 5. Переносим обрезанный результат на основной экран
         this.ctx.drawImage(this.maskCanvas, 0, 0);
+    }
+
+    // Стирает на maskCtx конус тени, который отбрасывает пояс радиусом r
+    // (наружный край пояса), если смотреть из точки (apexX, apexY) в сторону
+    // центра пояса (cx, cy). Та же тангенциальная математика, что и для тел,
+    // вынесена отдельно, т.к. используется и для основного тела, и для
+    // произвольного числа его поясов.
+    eraseBeltShadow(apexX, apexY, cx, cy, r) {
+        const dx = cx - apexX, dy = cy - apexY;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= r) return; // наблюдатель внутри пояса — тень вырождена
+
+        const angle = Math.atan2(dy, dx);
+        const theta = Math.asin(r / dist);
+        const tangentDist = Math.sqrt(dist * dist - r * r);
+
+        const t1x = apexX + tangentDist * Math.cos(angle - theta);
+        const t1y = apexY + tangentDist * Math.sin(angle - theta);
+        const t2x = apexX + tangentDist * Math.cos(angle + theta);
+        const t2y = apexY + tangentDist * Math.sin(angle + theta);
+
+        const L = 10000;
+        const p1x = t1x + L * Math.cos(angle - theta);
+        const p1y = t1y + L * Math.sin(angle - theta);
+        const p2x = t2x + L * Math.cos(angle + theta);
+        const p2y = t2y + L * Math.sin(angle + theta);
+
+        const sT1 = this.toScreen(t1x, t1y), sT2 = this.toScreen(t2x, t2y);
+        const sP1 = this.toScreen(p1x, p1y), sP2 = this.toScreen(p2x, p2y);
+        const sC = this.toScreen(cx, cy);
+
+        this.maskCtx.beginPath();
+        this.maskCtx.moveTo(sT1.x, sT1.y);
+        this.maskCtx.lineTo(sP1.x, sP1.y);
+        this.maskCtx.lineTo(sP2.x, sP2.y);
+        this.maskCtx.lineTo(sT2.x, sT2.y);
+        this.maskCtx.closePath();
+        this.maskCtx.fill();
+
+        // И сам пояс целиком (внутри r), чтобы луч обрывался ровно по краю
+        this.maskCtx.beginPath();
+        this.maskCtx.arc(sC.x, sC.y, r * this.zoom, 0, Math.PI * 2);
+        this.maskCtx.fill();
     }
 
     drawLOSShadows(observer, systemEntities) {
@@ -509,6 +566,34 @@ export class Renderer {
         }
     }
 
+    // Рисует пояс/кольца как полупрозрачный "бублик" (донат) между внутренним
+    // и внешним радиусом. evenodd-заливка вырезает дырку, обводка по обеим
+    // границам подчёркивает контур на любом зуме.
+    drawBelts(entity, screenPos) {
+        const ctx = this.ctx;
+        for (const belt of entity.belts) {
+            const rIn = belt.distance * this.zoom;
+            const rOut = (belt.distance + belt.width) * this.zoom;
+            if (rOut <= 1) continue;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(screenPos.x, screenPos.y, rOut, 0, Math.PI * 2);
+            ctx.arc(screenPos.x, screenPos.y, rIn, 0, Math.PI * 2, true);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(210, 190, 160, 0.10)';
+            ctx.fill('evenodd');
+
+            ctx.setLineDash([2, 4]);
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = 'rgba(210, 190, 160, 0.35)';
+            ctx.beginPath(); ctx.arc(screenPos.x, screenPos.y, rOut, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(screenPos.x, screenPos.y, rIn, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+        }
+    }
+
     drawEntity(entity) {
         const screenPos = this.toScreen(entity.renderX, entity.renderY);
         const r = Math.max(entity.radius * this.zoom, 2);
@@ -572,6 +657,10 @@ export class Renderer {
                     this.ctx.stroke();
                     this.ctx.setLineDash([]);
                 }
+
+                // Астероидные пояса / кольца — физическая помеха, а не сенсорные
+                // данные, поэтому рисуются как обычный рельеф системы, всегда.
+                if (entity.belts && entity.belts.length) this.drawBelts(entity, screenPos);
                 break;
                 
             case 'ship':

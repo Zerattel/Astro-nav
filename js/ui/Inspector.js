@@ -117,6 +117,10 @@ export class Inspector {
                             <select id="ins-sprite" class="insp-input"></select>
                         </label>
                     </div>
+
+                    <div class="insp-sep">ПОЯСА / КОЛЬЦА</div>
+                    <div id="ins-belts-list"></div>
+                    <button type="button" id="ins-belt-add" class="btn" style="width: 100%; margin-top: 4px; font-size: 10px; padding: 5px;">+ ДОБАВИТЬ ПОЯС</button>
                 </div>
 
                 <div id="ins-ship-fields" class="insp-hidden">
@@ -157,6 +161,8 @@ export class Inspector {
 
         // Тип пересоздаёт объект — обрабатывается отдельно
         this.$('ins-type').addEventListener('change', () => this.applyType());
+
+        this.$('ins-belt-add').addEventListener('click', () => this.addBelt());
 
         const live = ['ins-name', 'ins-color', 'ins-parent', 'ins-radius', 'ins-mu',
                       'ins-a', 'ins-e', 'ins-omega', 'ins-nu', 'ins-direction',
@@ -232,6 +238,7 @@ export class Inspector {
             set('ins-shipclass', entity.shipClass || 'DEFAULT');
             set('ins-radar', entity.radarRange ?? 150);
             set('ins-mag', entity.magRange ?? 50);
+            if (!isShip) this.renderBeltsList();
         }
 
         set('ins-radius', round(entity.radius, 2));
@@ -358,6 +365,70 @@ export class Inspector {
         if (typeof entity.commitStateToHistory === 'function') entity.commitStateToHistory(time);
 
         this.fill(false);
+        this.deps.onChange();
+    }
+
+    // --- ПОЯСА / КОЛЬЦА ---
+
+    renderBeltsList() {
+        const entity = this.entity;
+        const list = this.$('ins-belts-list');
+        if (!list || !entity || entity.type === 'ship') return;
+
+        if (!Array.isArray(entity.belts)) entity.belts = [];
+
+        if (entity.belts.length === 0) {
+            list.innerHTML = '<p style="font-size: 10px; opacity: 0.4;">НЕТ ПОЯСОВ</p>';
+            return;
+        }
+
+        list.innerHTML = entity.belts.map((belt, i) => `
+            <div class="insp-belt-row" data-idx="${i}">
+                <label class="insp-f">ОТДАЛЕНИЕ
+                    <input type="number" class="insp-input ins-belt-dist" step="1" min="0" value="${round(belt.distance, 2)}">
+                </label>
+                <label class="insp-f">ШИРИНА
+                    <input type="number" class="insp-input ins-belt-width" step="1" min="0.1" value="${round(belt.width, 2)}">
+                </label>
+                <button type="button" class="insp-belt-del" title="Удалить пояс">×</button>
+            </div>
+        `).join('');
+
+        list.querySelectorAll('.insp-belt-row').forEach(row => {
+            const idx = parseInt(row.dataset.idx, 10);
+            row.querySelector('.ins-belt-dist').addEventListener('change', (e) => this.applyBelt(idx, 'distance', e.target.value));
+            row.querySelector('.ins-belt-width').addEventListener('change', (e) => this.applyBelt(idx, 'width', e.target.value));
+            row.querySelector('.insp-belt-del').addEventListener('click', () => this.removeBelt(idx));
+        });
+    }
+
+    applyBelt(index, field, rawValue) {
+        const entity = this.entity;
+        if (!entity || !entity.belts || !entity.belts[index]) return;
+        let v = parseFloat(rawValue);
+        if (isNaN(v) || v < 0) v = 0;
+        // Ширина не может быть нулевой — иначе кольцо вырождается в линию
+        if (field === 'width' && v <= 0) v = 0.1;
+        entity.belts[index][field] = v;
+        this.deps.onChange();
+    }
+
+    addBelt() {
+        const entity = this.entity;
+        if (!entity || entity.type === 'ship') return;
+        if (!Array.isArray(entity.belts)) entity.belts = [];
+        // Разумные значения по умолчанию: сразу за телом, чтобы было видно
+        const dist = Math.max(entity.radius * 3, 10);
+        entity.belts.push({ distance: dist, width: Math.max(entity.radius * 0.5, 2) });
+        this.renderBeltsList();
+        this.deps.onChange();
+    }
+
+    removeBelt(index) {
+        const entity = this.entity;
+        if (!entity || !entity.belts) return;
+        entity.belts.splice(index, 1);
+        this.renderBeltsList();
         this.deps.onChange();
     }
 }

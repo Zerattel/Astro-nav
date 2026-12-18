@@ -33,6 +33,11 @@ export class CelestialBody {
         this.x = 0; this.y = 0; this.lastX = 0; this.lastY = 0;
         this.renderX = 0; this.renderY = 0;
         this.renderA = this.a; this.renderE = this.e; this.renderOmega = this.omega;
+
+        // Астероидные пояса / кольца: массив { distance, width } вокруг ЭТОГО
+        // тела (звезда — пояс, планета — кольца). Без массы, скорости и
+        // собственной орбиты; см. js/physics/Belts.js.
+        this.belts = [];
     }
 
     calculateSoI() {

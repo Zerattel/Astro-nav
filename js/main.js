@@ -7,6 +7,7 @@ import { Editor } from './ui/Editor.js';
 import { Inspector } from './ui/Inspector.js';
 import { OrbitTool } from './ui/OrbitTool.js';
 import { generateOrbitPath, getTimeAtAnomaly } from './physics/Kepler.js';
+import { entityBeltsBlockSegment } from './physics/Belts.js';
 
 const renderer = new Renderer('star-map');
 const timeManager = new TimeManager();
@@ -57,6 +58,12 @@ const ship1 = new Ship("UNS-Ares", "Корвет", p2, 70, 0, 0);
 const ship2 = new Ship("Trident-9", "Фрегат", sun, 300, 0.4, 0, Math.PI);
 p2.spriteClass = 'GASGIANT'; // ИСПРАВЛЕНО: ключ в библиотеке спрайтов без подчёркивания
 p2.color = '#000000';
+
+// Демонстрация астероидных поясов/колец: пояс вокруг звезды между Икаром
+// и Голиафом, и кольца вокруг самого Голиафа (внутри его SoI, вне орбиты Титана).
+sun.belts.push({ distance: 250, width: 40 });
+p2.belts.push({ distance: 25, width: 6 });
+
 let systemEntities = [sun, p1, p2, m1, p3, ship1, ship2];
 
 // UI Элементы
@@ -379,6 +386,12 @@ function generateTelemetryReport() {
             lines.push(`  СПРАЙТ-КЛАСС: ${entity.spriteClass}`);
         }
         if (entity.color) lines.push(`  ЦВЕТ: ${entity.color}`);
+        if (entity.belts && entity.belts.length) {
+            const beltsTxt = entity.belts
+                .map(b => `[${b.distance}–${b.distance + b.width} GU]`)
+                .join(', ');
+            lines.push(`  ПОЯСА/КОЛЬЦА: ${beltsTxt}`);
+        }
 
         lines.push('-'.repeat(64));
     });
@@ -475,8 +488,15 @@ chkThermal.addEventListener('change', () => selectedEntity?.toggleThermal(timeMa
 // Функция проверки преград (лун, планет) между точкой А и точкой Б
 function isLineOfSightClear(x1, y1, x2, y2) {
     for (const body of systemEntities) {
-        // Корабли и станции не перекрывают видимость для Ладара
-        if (body.type === 'ship' || body.type === 'station') continue; 
+        // Корабли никогда не блокируют видимость для Ладара
+        if (body.type === 'ship') continue;
+
+        // НОВОЕ: Астероидные пояса/кольца блокируют радар/ладар/ИЛС независимо
+        // от размера тела и типа. Проверяем ДО пропуска станций — пояс может
+        // висеть и вокруг небольшого тела.
+        if (entityBeltsBlockSegment(body, x1, y1, x2, y2)) return false;
+
+        if (body.type === 'station') continue; // Станции малы, радиусом не затеняют
         
         // Векторная математика: находим кратчайшее расстояние от центра планеты до луча
         const l2 = Math.pow(x2 - x1, 2) + Math.pow(y2 - y1, 2);
@@ -580,6 +600,14 @@ function renderLoop() {
 
             // 2. НАШ АКТИВНЫЙ РАДАР (Дает INTEL_POSITION)
             if (hasLoS && viewObserver.radarActive && distToObserver <= viewObserver.radarRange) {
+                intelLevel = INTEL_POSITION;
+            }
+
+            // НОВОЕ: Магнитометр (Дает INTEL_POSITION, но БЕЗ проверки hasLoS —
+            // именно поэтому он "прошибает" пояса, кольца и тела насквозь).
+            // Раньше magActive/magRange только рисовались как зона и не влияли
+            // на обнаружение вообще — теперь магнитометр реально что-то даёт.
+            if (viewObserver.magActive && distToObserver <= viewObserver.magRange) {
                 intelLevel = INTEL_POSITION;
             }
 

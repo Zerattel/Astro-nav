@@ -263,7 +263,9 @@ export class Editor {
             a: e.a, e: e.e, offset: e.offset, omega: e.omega, mu: e.mu,
             direction: e.direction,
             color: e.color, spriteClass: e.spriteClass, shipClass: e.shipClass,
-            radarRange: e.radarRange, ladarRange: e.ladarRange, magRange: e.magRange
+            radarRange: e.radarRange, ladarRange: e.ladarRange, magRange: e.magRange,
+            // Пояса/кольца — плоский массив {distance, width}, привязки к орбите нет
+            belts: (e.belts && e.belts.length) ? e.belts.map(b => ({ distance: b.distance, width: b.width })) : undefined
         }));
 
         const data = {
@@ -324,6 +326,13 @@ export class Editor {
                     if (d.spriteClass) obj.spriteClass = d.spriteClass;
                 }
                 if (d.color) obj.color = d.color;
+
+                // Восстанавливаем пояса/кольца (плоский массив {distance, width})
+                if (Array.isArray(d.belts)) {
+                    obj.belts = d.belts
+                        .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0 }))
+                        .filter(b => b.width > 0);
+                }
 
                 // Восстанавливаем направление обращения (важно для точного положения на орбите)
                 if (d.direction !== undefined) {

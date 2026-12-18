@@ -281,3 +281,28 @@ canvas {
 
 .insp-readout span { color: rgba(255, 255, 255, 0.4); }
 .insp-readout b { color: #00ffcc; font-weight: normal; text-align: right; }
+
+/* --- ПОЯСА / КОЛЬЦА В ИНСПЕКТОРЕ --- */
+.insp-belt-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.insp-belt-del {
+    background: transparent;
+    border: 1px solid rgba(255, 0, 68, 0.4);
+    color: #ff0044;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1;
+    width: 24px;
+    height: 24px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.insp-belt-del:hover {
+    background: rgba(255, 0, 68, 0.15);
+}

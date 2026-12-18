@@ -255,7 +255,9 @@ export class Editor {
     // Формат файла v2: { version: 2, simTime: <время симуляции>, entities: [...] }
     // Это позволяет при загрузке восстановить не только орбитальные параметры,
     // но и точное положение тел на орбитах в момент сохранения.
-    exportJSON() {
+    // Собирает объект сохранения (формат v2). Используется и экспортом в файл,
+    // и меню систем (js/ui/SystemsMenu.js) для сохранения в папку systems.
+    serialize() {
         const entities = this.entities.map(e => ({
             name: e.name, type: e.type, radius: e.radius,
             parent: e.parent ? e.parent.name : null, 
@@ -268,11 +270,15 @@ export class Editor {
             belts: (e.belts && e.belts.length) ? e.belts.map(b => ({ distance: b.distance, width: b.width })) : undefined
         }));
 
-        const data = {
+        return {
             version: 2,
             simTime: this.timeManager ? this.timeManager.time : 0,
             entities
         };
+    }
+
+    exportJSON() {
+        const data = this.serialize();
 
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
@@ -282,93 +288,106 @@ export class Editor {
         URL.revokeObjectURL(url);
     }
 
-    importJSON(event) {
-    const file = event.target.files[0];
-    if (!file) return;
+    // Загружает систему из уже разобранного JSON (формат v2 или старый массив).
+    // Бросает исключение при неверной структуре — вызывающий показывает ошибку.
+    // Текущая система стирается только ПОСЛЕ проверки, что в файле есть что загружать.
+    loadFromData(parsed) {
+        // Поддержка двух форматов:
+        // - Новый (v2): { version: 2, simTime: N, entities: [...] }
+        // - Старый: просто массив сущностей, без данных о времени.
+        //   В этом случае время симуляции не трогаем — грузится "по старинке".
+        const isNewFormat = !Array.isArray(parsed) && parsed && Array.isArray(parsed.entities);
+        const data = isNewFormat ? parsed.entities : parsed;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        try {
-            const parsed = JSON.parse(e.target.result);
-
-            // Поддержка двух форматов:
-            // - Новый (v2): { version: 2, simTime: N, entities: [...] }
-            // - Старый: просто массив сущностей, без данных о времени.
-            //   В этом случае время симуляции не трогаем — грузится "по старинке".
-            const isNewFormat = !Array.isArray(parsed) && parsed && Array.isArray(parsed.entities);
-            const data = isNewFormat ? parsed.entities : parsed;
-
-            this.entities.length = 0;
-
-            const dataByName = new Map(data.map(d => [d.name, d]));
-            const created = new Map();
-
-            // Создаём объекты сверху вниз: сначала родитель, потом дети.
-            // Это гарантирует что конструктор получит правильный parent.mu
-            // и корректно посчитает period, soi и orbitalHistory[0].period
-            const build = (name, parentObj) => {
-                if (created.has(name)) return;
-                const d = dataByName.get(name);
-                if (!d) return;
-
-                const mu     = d.mu     !== undefined ? d.mu     : (d.mass !== undefined ? d.mass : 3947.84);
-                const offset = d.offset !== undefined ? d.offset : 0;
-                const omega  = d.omega  !== undefined ? d.omega  : 0;
-
-                let obj;
-                if (d.type === 'ship') {
-                    obj = new Ship(d.name, d.shipClass || "DEFAULT", parentObj, d.a, d.e, offset, omega);
-                    if (d.radarRange !== undefined) obj.radarRange = d.radarRange;
-                    if (d.ladarRange !== undefined) obj.ladarRange = d.ladarRange;
-                    if (d.magRange   !== undefined) obj.magRange   = d.magRange;
-                } else {
-                    obj = new CelestialBody(d.name, d.type, d.radius, parentObj, d.a, d.e, offset, omega, mu);
-                    if (d.spriteClass) obj.spriteClass = d.spriteClass;
-                }
-                if (d.color) obj.color = d.color;
-
-                // Восстанавливаем пояса/кольца (плоский массив {distance, width})
-                if (Array.isArray(d.belts)) {
-                    obj.belts = d.belts
-                        .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0 }))
-                        .filter(b => b.width > 0);
-                }
-
-                // Восстанавливаем направление обращения (важно для точного положения на орбите)
-                if (d.direction !== undefined) {
-                    obj.direction = d.direction;
-                    obj.orbitalHistory[0].direction = d.direction;
-                }
-
-                created.set(name, obj);
-                this.entities.push(obj);
-
-                // Рекурсивно создаём детей этого объекта
-                for (const childD of data) {
-                    if (childD.parent === name) {
-                        build(childD.name, obj);
-                    }
-                }
-            };
-
-            // Стартуем с корневых объектов (без родителя)
-            for (const d of data) {
-                if (!d.parent) build(d.name, null);
-            }
-
-            // Восстанавливаем время симуляции (только для нового формата),
-            // чтобы небесные тела оказались ровно там же, где были при сохранении.
-            if (isNewFormat && this.timeManager && typeof parsed.simTime === 'number') {
-                this.timeManager.time = parsed.simTime;
-            }
-
-            this.renderList();
-            this.formContainer.innerHTML = '';
-            this.onUpdate();
-        } catch (err) {
-            alert("Ошибка чтения файла: " + err.message);
+        if (!Array.isArray(data) || data.length === 0) {
+            throw new Error('в файле нет ни одного объекта системы');
         }
-    };
-    reader.readAsText(file);
-}
+        if (!data.some(d => d && !d.parent)) {
+            throw new Error('в файле нет корневого объекта (звезды без parent)');
+        }
+
+        this.entities.length = 0;
+
+        const dataByName = new Map(data.map(d => [d.name, d]));
+        const created = new Map();
+
+        // Создаём объекты сверху вниз: сначала родитель, потом дети.
+        // Это гарантирует что конструктор получит правильный parent.mu
+        // и корректно посчитает period, soi и orbitalHistory[0].period
+        const build = (name, parentObj) => {
+            if (created.has(name)) return;
+            const d = dataByName.get(name);
+            if (!d) return;
+
+            const mu     = d.mu     !== undefined ? d.mu     : (d.mass !== undefined ? d.mass : 3947.84);
+            const offset = d.offset !== undefined ? d.offset : 0;
+            const omega  = d.omega  !== undefined ? d.omega  : 0;
+
+            let obj;
+            if (d.type === 'ship') {
+                obj = new Ship(d.name, d.shipClass || "DEFAULT", parentObj, d.a, d.e, offset, omega);
+                if (d.radarRange !== undefined) obj.radarRange = d.radarRange;
+                if (d.ladarRange !== undefined) obj.ladarRange = d.ladarRange;
+                if (d.magRange   !== undefined) obj.magRange   = d.magRange;
+            } else {
+                obj = new CelestialBody(d.name, d.type, d.radius, parentObj, d.a, d.e, offset, omega, mu);
+                if (d.spriteClass) obj.spriteClass = d.spriteClass;
+            }
+            if (d.color) obj.color = d.color;
+
+            // Восстанавливаем пояса/кольца (плоский массив {distance, width})
+            if (Array.isArray(d.belts)) {
+                obj.belts = d.belts
+                    .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0 }))
+                    .filter(b => b.width > 0);
+            }
+
+            // Восстанавливаем направление обращения (важно для точного положения на орбите)
+            if (d.direction !== undefined) {
+                obj.direction = d.direction;
+                obj.orbitalHistory[0].direction = d.direction;
+            }
+
+            created.set(name, obj);
+            this.entities.push(obj);
+
+            // Рекурсивно создаём детей этого объекта
+            for (const childD of data) {
+                if (childD.parent === name) {
+                    build(childD.name, obj);
+                }
+            }
+        };
+
+        // Стартуем с корневых объектов (без родителя)
+        for (const d of data) {
+            if (!d.parent) build(d.name, null);
+        }
+
+        // Восстанавливаем время симуляции (только для нового формата),
+        // чтобы небесные тела оказались ровно там же, где были при сохранении.
+        if (isNewFormat && this.timeManager && typeof parsed.simTime === 'number') {
+            this.timeManager.time = parsed.simTime;
+        }
+
+        this.renderList();
+        this.formContainer.innerHTML = '';
+        this.onUpdate();
+    }
+
+    importJSON(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                this.loadFromData(JSON.parse(e.target.result));
+            } catch (err) {
+                alert("Ошибка чтения файла: " + err.message);
+            }
+            event.target.value = ''; // чтобы тот же файл можно было выбрать повторно
+        };
+        reader.readAsText(file);
+    }
 }

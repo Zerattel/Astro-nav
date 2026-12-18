@@ -306,3 +306,102 @@ canvas {
 .insp-belt-del:hover {
     background: rgba(255, 0, 68, 0.15);
 }
+/* --- ТАЙМ-ВАРП: сетка ступеней --- */
+.warp-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+}
+
+.warp-grid .btn {
+    padding: 6px 2px;
+    font-size: 11px;
+    min-width: 0;
+}
+
+.warp-hint {
+    font-size: 10px;
+    opacity: 0.4;
+    margin-top: 6px;
+}
+
+/* --- МЕНЮ СИСТЕМ --- */
+.sys-status {
+    font-size: 10px;
+    opacity: 0.6;
+    line-height: 1.4;
+    margin-bottom: 8px;
+}
+
+.sys-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 150px;
+    overflow-y: auto;
+    margin-bottom: 8px;
+}
+
+.sys-item {
+    background: transparent;
+    border: 1px solid var(--accent-dim);
+    border-left: 3px solid var(--accent-dim);
+    color: var(--fg-color);
+    font-family: inherit;
+    font-size: 11px;
+    text-align: left;
+    padding: 5px 8px;
+    cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+}
+
+.sys-item:hover {
+    border-color: #ffaa00;
+    background: rgba(255, 170, 0, 0.08);
+}
+
+.sys-item.active {
+    border-color: #ffaa00;
+    border-left-color: #ffaa00;
+    color: #ffaa00;
+    background: rgba(255, 170, 0, 0.12);
+}
+
+.sys-empty {
+    font-size: 10px;
+    opacity: 0.4;
+    padding: 4px 0;
+}
+
+.sys-current {
+    font-size: 10px;
+    margin-bottom: 8px;
+    opacity: 0.8;
+    word-break: break-all;
+}
+
+.sys-current.dirty { color: #ffaa00; opacity: 1; }
+
+.sys-actions {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 5px;
+}
+
+.sys-actions .btn { padding: 6px 8px; font-size: 11px; }
+
+.sys-folder {
+    width: 100%;
+    font-size: 11px;
+    border-color: #ffaa00;
+    color: #ffaa00;
+}
+
+.sys-msg {
+    font-size: 10px;
+    margin-top: 6px;
+    min-height: 12px;
+    color: #00ffcc;
+}
+
+.sys-msg.error { color: #ff0044; }

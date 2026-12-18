@@ -1,13 +1,15 @@
 // js/main.js
 import { Renderer } from './ui/Renderer.js';
-import { TimeManager } from './engine/TimeManager.js';
+import { TimeManager, WARP_STEPS } from './engine/TimeManager.js';
 import { CelestialBody } from './entities/CelestialBody.js';
 import { Ship } from './entities/Ship.js';
 import { Editor } from './ui/Editor.js';
 import { Inspector } from './ui/Inspector.js';
 import { OrbitTool } from './ui/OrbitTool.js';
+import { SystemsMenu } from './ui/SystemsMenu.js';
+import { SystemStore } from './engine/SystemStore.js';
 import { generateOrbitPath, getTimeAtAnomaly } from './physics/Kepler.js';
-import { entityBeltsBlockSegment } from './physics/Belts.js';
+import { entityBeltsBlockSegment } from './physics/belts.js';
 
 const renderer = new Renderer('star-map');
 const timeManager = new TimeManager();
@@ -71,7 +73,7 @@ const uiTime = document.getElementById('ui-time');
 const uiWarp = document.getElementById('ui-warp');
 const btnPause = document.getElementById('btn-pause');
 const btnRand = document.getElementById('btn-rand');
-const warpButtons = document.querySelectorAll('.btn-warp');
+const warpContainer = document.getElementById('warp-buttons');
 const uiTrackedCount = document.getElementById('ui-tracked-count');
 const btnBurn = document.getElementById('btn-burn');
 const btnCopyTelemetry = document.getElementById('btn-copy-telemetry');
@@ -150,6 +152,13 @@ const editor = new Editor(systemEntities, timeManager, () => {
     } else {
         populateEntitySelect();
     }
+});
+
+// --- МЕНЮ СОХРАНЁННЫХ СИСТЕМ (папка systems/) ---
+const systemsMenu = new SystemsMenu(document.getElementById('systems-menu'), {
+    store: new SystemStore(),
+    serialize: () => editor.serialize(),
+    load: (data) => editor.loadFromData(data)
 });
 
 // --- ИНЛАЙНОВЫЙ ИНСПЕКТОР И ИНСТРУМЕНТ ОРБИТ ---
@@ -465,12 +474,35 @@ btnPause.addEventListener('click', () => {
 
 btnRand.addEventListener('click', () => timeManager.addRandomTime());
 
-warpButtons.forEach(btn => {
-    btn.addEventListener('click', (e) => {
-        const warp = parseInt(e.target.dataset.warp);
-        timeManager.setTimeScale(warp);
-        uiWarp.innerText = `x${warp}`;
+// --- ТАЙМ-ВАРП: фиксированные ступени (см. WARP_STEPS) ---
+const shortWarpLabel = (w) => w >= 1000000 ? `${w / 1000000}M` : (w >= 1000 ? `${w / 1000}k` : `${w}`);
+
+WARP_STEPS.forEach((w, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-warp';
+    btn.dataset.warpIndex = String(i);
+    btn.textContent = `${shortWarpLabel(w)}x`;
+    btn.title = `${w.toLocaleString('ru-RU')}x`;
+    btn.addEventListener('click', () => applyWarpIndex(i));
+    warpContainer.appendChild(btn);
+});
+
+function applyWarpIndex(i) {
+    const idx = timeManager.setWarpIndex(i);
+    uiWarp.innerText = `${WARP_STEPS[idx].toLocaleString('ru-RU')}x`;
+    warpContainer.querySelectorAll('.btn-warp').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.warpIndex) === idx);
     });
+}
+applyWarpIndex(0);
+
+// Клавиши как в KSP: "." — быстрее, "," — медленнее (не срабатывают при вводе в поля)
+window.addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '.' || e.key === 'ю') applyWarpIndex(timeManager.warpIndex + 1);
+    else if (e.key === ',' || e.key === 'б') applyWarpIndex(timeManager.warpIndex - 1);
 });
 
 // УДАЛЕНО: второй обработчик btn-burn. Он пушил узел со схемой {time, dvX, dvY},
@@ -533,6 +565,9 @@ function isInLadarCone(observerX, observerY, targetX, targetY, azDeg) {
 }
 
 // --- ГЛАВНЫЙ ЦИКЛ ---
+const MAX_PHYSICS_STEP = 600;      // макс. шаг физики, секунд симуляции
+const MAX_PHYSICS_SUBSTEPS = 500;  // потолок подшагов за кадр (защита от просадки FPS)
+
 function renderLoop() {
     timeManager.update();
     uiTime.innerText = formatTime(timeManager.time);
@@ -540,7 +575,19 @@ function renderLoop() {
     renderer.clear();
 
     const rootEntity = systemEntities.find(e => !e.parent) || sun;
-    rootEntity.updatePosition(timeManager.time, systemEntities);
+
+    // На высоких ступенях варпа за один кадр проходят часы и дни симуляции.
+    // Позиции считаются аналитически (Кеплер), но проверка границ сфер влияния
+    // и исполнение манёвров идут по шагам времени — при одном огромном шаге
+    // корабль мог бы "перепрыгнуть" небольшую SoI целиком. Поэтому большой
+    // кадр разбивается на подшаги. При обычной скорости подшаг один (как раньше).
+    const frameEnd = timeManager.time;
+    const frameDelta = timeManager.lastDelta;
+    const subSteps = Math.max(1, Math.min(MAX_PHYSICS_SUBSTEPS, Math.ceil(frameDelta / MAX_PHYSICS_STEP)));
+    for (let i = 1; i < subSteps; i++) {
+        rootEntity.updatePosition(frameEnd - frameDelta + frameDelta * i / subSteps, systemEntities);
+    }
+    rootEntity.updatePosition(frameEnd, systemEntities);
     rootEntity.updateRenderPosition(viewObserver, timeManager.time, C_SPEED);
 
     // Сначала рисуем зоны сенсоров (чтобы они были под кораблями)
@@ -685,5 +732,4 @@ function renderLoop() {
     requestAnimationFrame(renderLoop);
 }
 
-document.querySelector('[data-warp="1"]').classList.add('active');
 renderLoop();

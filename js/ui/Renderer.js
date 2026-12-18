@@ -356,7 +356,18 @@ export class Renderer {
         this.maskCtx.fillStyle = 'rgba(0,0,0,1)'; // Цвет не важен, он работает как стерка
 
         systemEntities.forEach(body => {
-            if (body.type === 'ship' || body.type === 'station' || body === entity) return;
+            if (body.type === 'ship' || body === entity) return;
+
+            // Пояса/кольца — у любого не-корабля и ДО проверок самого тела: наблюдатель
+            // может находиться внутри пояса или в его "дырке", и это тоже должно резать зону.
+            if (body.belts && body.belts.length) {
+                for (const belt of body.belts) {
+                    this.eraseBeltOcclusion(entity.renderX, entity.renderY, body.renderX, body.renderY,
+                                            belt.distance, belt.distance + belt.width);
+                }
+            }
+
+            if (body.type === 'station') return; // Станции малы, радиусом не затеняют
 
             const dx = body.renderX - entity.renderX;
             const dy = body.renderY - entity.renderY;
@@ -400,20 +411,6 @@ export class Renderer {
             this.maskCtx.fill();
             this.maskCtx.lineWidth = 2;
             this.maskCtx.stroke();
-
-            // НОВОЕ: Астероидные пояса/кольца этого тела тоже отбрасывают тень
-            // для радара/ладара — по внешнему радиусу пояса, тем же способом,
-            // что и само тело. ПРИБЛИЖЕНИЕ: пояс на время отрисовки тени
-            // трактуется как сплошной диск радиусом (distance+width) — дырка
-            // внутри пояса на эту тень не влияет. Точная (кольцевая) геометрия
-            // используется отдельно для самой детекции — см. isLineOfSightClear
-            // в main.js и js/physics/Belts.js.
-            if (body.belts && body.belts.length) {
-                for (const belt of body.belts) {
-                    this.eraseBeltShadow(entity.renderX, entity.renderY, body.renderX, body.renderY,
-                                         belt.distance + belt.width);
-                }
-            }
         });
 
         // Возвращаем режим в норму
@@ -423,47 +420,72 @@ export class Renderer {
         this.ctx.drawImage(this.maskCanvas, 0, 0);
     }
 
-    // Стирает на maskCtx конус тени, который отбрасывает пояс радиусом r
-    // (наружный край пояса), если смотреть из точки (apexX, apexY) в сторону
-    // центра пояса (cx, cy). Та же тангенциальная математика, что и для тел,
-    // вынесена отдельно, т.к. используется и для основного тела, и для
-    // произвольного числа его поясов.
-    eraseBeltShadow(apexX, apexY, cx, cy, r) {
+    // Вырезает из зоны радара/ладара (maskCtx) то, что не видно из точки (apexX, apexY)
+    // из-за пояса [rIn, rOut] с центром (cx, cy). Тот же случай, что и в
+    // isLineOfSightClear (js/physics/belts.js): сигнал не проходит через полосу пояса.
+    //  - наблюдатель СНАРУЖИ (d > rOut): пояс работает как сплошной диск радиуса rOut —
+    //    стираем сам диск и конус тени за ним (для внешнего наблюдателя это точная модель:
+    //    любой луч, коснувшийся диска, пересекает полосу пояса);
+    //  - наблюдатель В ПОЛОСЕ (rIn < d <= rOut): он внутри поля обломков — слеп во все стороны;
+    //  - наблюдатель В "ДЫРКЕ" (d <= rIn): виден только диск радиуса rIn, всё за пределами
+    //    внутреннего края пояса закрыто.
+    eraseBeltOcclusion(apexX, apexY, cx, cy, rIn, rOut) {
+        if (rOut <= rIn) return;
+        const ctx = this.maskCtx;
+        const W = this.maskCanvas.width, H = this.maskCanvas.height;
         const dx = cx - apexX, dy = cy - apexY;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= r) return; // наблюдатель внутри пояса — тень вырождена
-
-        const angle = Math.atan2(dy, dx);
-        const theta = Math.asin(r / dist);
-        const tangentDist = Math.sqrt(dist * dist - r * r);
-
-        const t1x = apexX + tangentDist * Math.cos(angle - theta);
-        const t1y = apexY + tangentDist * Math.sin(angle - theta);
-        const t2x = apexX + tangentDist * Math.cos(angle + theta);
-        const t2y = apexY + tangentDist * Math.sin(angle + theta);
-
-        const L = 10000;
-        const p1x = t1x + L * Math.cos(angle - theta);
-        const p1y = t1y + L * Math.sin(angle - theta);
-        const p2x = t2x + L * Math.cos(angle + theta);
-        const p2y = t2y + L * Math.sin(angle + theta);
-
-        const sT1 = this.toScreen(t1x, t1y), sT2 = this.toScreen(t2x, t2y);
-        const sP1 = this.toScreen(p1x, p1y), sP2 = this.toScreen(p2x, p2y);
+        const d = Math.hypot(dx, dy);
         const sC = this.toScreen(cx, cy);
 
-        this.maskCtx.beginPath();
-        this.maskCtx.moveTo(sT1.x, sT1.y);
-        this.maskCtx.lineTo(sP1.x, sP1.y);
-        this.maskCtx.lineTo(sP2.x, sP2.y);
-        this.maskCtx.lineTo(sT2.x, sT2.y);
-        this.maskCtx.closePath();
-        this.maskCtx.fill();
+        if (d > rOut) {
+            const angle = Math.atan2(dy, dx);
+            const theta = Math.asin(rOut / d);
+            const tangentDist = Math.sqrt(d * d - rOut * rOut);
 
-        // И сам пояс целиком (внутри r), чтобы луч обрывался ровно по краю
-        this.maskCtx.beginPath();
-        this.maskCtx.arc(sC.x, sC.y, r * this.zoom, 0, Math.PI * 2);
-        this.maskCtx.fill();
+            const t1x = apexX + tangentDist * Math.cos(angle - theta);
+            const t1y = apexY + tangentDist * Math.sin(angle - theta);
+            const t2x = apexX + tangentDist * Math.cos(angle + theta);
+            const t2y = apexY + tangentDist * Math.sin(angle + theta);
+
+            const L = 10000;
+            const p1x = t1x + L * Math.cos(angle - theta);
+            const p1y = t1y + L * Math.sin(angle - theta);
+            const p2x = t2x + L * Math.cos(angle + theta);
+            const p2y = t2y + L * Math.sin(angle + theta);
+
+            const sT1 = this.toScreen(t1x, t1y), sT2 = this.toScreen(t2x, t2y);
+            const sP1 = this.toScreen(p1x, p1y), sP2 = this.toScreen(p2x, p2y);
+
+            ctx.beginPath();
+            ctx.moveTo(sT1.x, sT1.y);
+            ctx.lineTo(sP1.x, sP1.y);
+            ctx.lineTo(sP2.x, sP2.y);
+            ctx.lineTo(sT2.x, sT2.y);
+            ctx.closePath();
+            ctx.fill();
+
+            // И сам диск пояса (внутри rOut), чтобы луч обрывался ровно по краю
+            ctx.beginPath();
+            ctx.arc(sC.x, sC.y, rOut * this.zoom, 0, Math.PI * 2);
+            ctx.fill();
+            return;
+        }
+
+        if (d > rIn) {
+            // Внутри полосы пояса — стираем всё
+            ctx.beginPath();
+            ctx.rect(0, 0, W, H);
+            ctx.fill();
+            return;
+        }
+
+        // В "дырке": стираем всё, что снаружи окружности внутреннего края (even-odd: рамка минус круг)
+        const rPx = rIn * this.zoom;
+        ctx.beginPath();
+        ctx.rect(0, 0, W, H);
+        ctx.moveTo(sC.x + rPx, sC.y);
+        ctx.arc(sC.x, sC.y, rPx, 0, Math.PI * 2);
+        ctx.fill('evenodd');
     }
 
     drawLOSShadows(observer, systemEntities) {

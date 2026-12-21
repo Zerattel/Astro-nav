@@ -1,0 +1,1203 @@
+From 3c2fcc20f0ec675715dcf005db46fb0f37382b8e Mon Sep 17 00:00:00 2001
+From: Astro-nav dev <dev@example.com>
+Date: Fri, 18 Dec 2026 08:26:14 +0000
+Subject: [PATCH] =?UTF-8?q?=D0=A2=D0=B0=D0=B9=D0=BC-=D0=B2=D0=B0=D1=80?=
+ =?UTF-8?q?=D0=BF=2010=20=D1=81=D1=82=D1=83=D0=BF=D0=B5=D0=BD=D0=B5=D0=B9,?=
+ =?UTF-8?q?=20=D0=BF=D0=BE=D1=8F=D1=81=D0=B0=20=D0=B1=D0=BB=D0=BE=D0=BA?=
+ =?UTF-8?q?=D0=B8=D1=80=D1=83=D1=8E=D1=82=20=D1=81=D0=B8=D0=B3=D0=BD=D0=B0?=
+ =?UTF-8?q?=D0=BB=20=D0=B8=D0=B7=D0=BD=D1=83=D1=82=D1=80=D0=B8,=20=D0=BC?=
+ =?UTF-8?q?=D0=B5=D0=BD=D1=8E=20=D1=81=D0=BE=D1=85=D1=80=D0=B0=D0=BD=D1=91?=
+ =?UTF-8?q?=D0=BD=D0=BD=D1=8B=D1=85=20=D1=81=D0=B8=D1=81=D1=82=D0=B5=D0=BC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- TimeManager: ступени как в KSP (1..100000) + 1M/10M, клавиши , и ., подшаги физики
+- Renderer: зоны радара/ладара режутся поясом, если наблюдатель в полосе или в дырке
+- SystemStore/SystemsMenu: список и сохранение систем в папку systems (File System Access API)
+- Editor: serialize()/loadFromData() с проверкой файла до очистки системы
+- main.js: импорт physics/belts.js в том же регистре, что и файл
+---
+ css/styles.css           | 101 +++++++++++++++-
+ index.html               |  15 ++-
+ js/engine/SystemStore.js | 184 ++++++++++++++++++++++++++++++
+ js/engine/TimeManager.js |  36 +++++-
+ js/main.js               |  66 +++++++++--
+ js/ui/Editor.js          | 183 ++++++++++++++++-------------
+ js/ui/Renderer.js        | 128 ++++++++++++---------
+ js/ui/SystemsMenu.js     | 241 +++++++++++++++++++++++++++++++++++++++
+ systems/index.json       |   3 +
+ 9 files changed, 800 insertions(+), 157 deletions(-)
+ create mode 100644 js/engine/SystemStore.js
+ create mode 100644 js/ui/SystemsMenu.js
+ create mode 100644 systems/index.json
+
+diff --git a/css/styles.css b/css/styles.css
+index 591bf34..e85a2a4 100644
+--- a/css/styles.css
++++ b/css/styles.css
+@@ -305,4 +305,103 @@ canvas {
+ 
+ .insp-belt-del:hover {
+     background: rgba(255, 0, 68, 0.15);
+-}
+\ No newline at end of file
++}
++/* --- ТАЙМ-ВАРП: сетка ступеней --- */
++.warp-grid {
++    display: grid;
++    grid-template-columns: repeat(5, 1fr);
++    gap: 5px;
++}
++
++.warp-grid .btn {
++    padding: 6px 2px;
++    font-size: 11px;
++    min-width: 0;
++}
++
++.warp-hint {
++    font-size: 10px;
++    opacity: 0.4;
++    margin-top: 6px;
++}
++
++/* --- МЕНЮ СИСТЕМ --- */
++.sys-status {
++    font-size: 10px;
++    opacity: 0.6;
++    line-height: 1.4;
++    margin-bottom: 8px;
++}
++
++.sys-list {
++    display: flex;
++    flex-direction: column;
++    gap: 3px;
++    max-height: 150px;
++    overflow-y: auto;
++    margin-bottom: 8px;
++}
++
++.sys-item {
++    background: transparent;
++    border: 1px solid var(--accent-dim);
++    border-left: 3px solid var(--accent-dim);
++    color: var(--fg-color);
++    font-family: inherit;
++    font-size: 11px;
++    text-align: left;
++    padding: 5px 8px;
++    cursor: pointer;
++    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
++}
++
++.sys-item:hover {
++    border-color: #ffaa00;
++    background: rgba(255, 170, 0, 0.08);
++}
++
++.sys-item.active {
++    border-color: #ffaa00;
++    border-left-color: #ffaa00;
++    color: #ffaa00;
++    background: rgba(255, 170, 0, 0.12);
++}
++
++.sys-empty {
++    font-size: 10px;
++    opacity: 0.4;
++    padding: 4px 0;
++}
++
++.sys-current {
++    font-size: 10px;
++    margin-bottom: 8px;
++    opacity: 0.8;
++    word-break: break-all;
++}
++
++.sys-current.dirty { color: #ffaa00; opacity: 1; }
++
++.sys-actions {
++    display: flex;
++    gap: 5px;
++    margin-bottom: 5px;
++}
++
++.sys-actions .btn { padding: 6px 8px; font-size: 11px; }
++
++.sys-folder {
++    width: 100%;
++    font-size: 11px;
++    border-color: #ffaa00;
++    color: #ffaa00;
++}
++
++.sys-msg {
++    font-size: 10px;
++    margin-top: 6px;
++    min-height: 12px;
++    color: #00ffcc;
++}
++
++.sys-msg.error { color: #ff0044; }
+diff --git a/index.html b/index.html
+index 61d8371..1aca267 100644
+--- a/index.html
++++ b/index.html
+@@ -28,7 +28,7 @@
+                     <h3>SYSTEM STATUS</h3>
+                     <p>Objects tracked: <span id="ui-tracked-count">0</span></p> 
+                     <p>Time: <span id="ui-time">0.0</span></p>
+-                    <p>Warp: <span id="ui-warp">1</span>x</p>
++                    <p>Warp: <span id="ui-warp">1x</span></p>
+                     <button id="btn-view-mode" class="btn" style="margin-top: 10px; width: 100%; border-color: #00ffcc; color: #00ffcc;">VIEW: GLOBAL (GM)</button>
+                         <button id="btn-nav-tool" class="btn" style="width: 100%; margin-top: 10px; margin-bottom: 8px; border-color: #ffaa00; color: #ffaa00;">[ NAV-EDIT: ВЫКЛ ]</button>
+                         <div id="nav-tool-opts" class="insp-hidden" style="margin-bottom: 15px;">
+@@ -49,17 +49,20 @@
+                         <input type="file" id="import-file" style="display: none;" accept=".json">
+                 </div>
+                 
++                <div class="ui-panel">
++                    <h3>SYSTEMS</h3>
++                    <div id="systems-menu"></div>
++                </div>
++
+                 <div class="ui-panel">
+                     <h3>TIME CONTROLS</h3>
+                     <div style="display: flex; gap: 5px; margin-bottom: 10px;">
+                         <button id="btn-pause" class="btn">|| PAUSE</button>
+                         <button id="btn-rand" class="btn">? RAND</button>
+                     </div>
+-                    <div style="display: flex; gap: 5px;">
+-                        <button class="btn btn-warp" data-warp="1">1x</button>
+-                        <button class="btn btn-warp" data-warp="10">10x</button>
+-                        <button class="btn btn-warp" data-warp="100">100x</button>
+-                    </div>
++                    <!-- Кнопки ступеней варпа генерируются из WARP_STEPS (js/engine/TimeManager.js) -->
++                    <div id="warp-buttons" class="warp-grid"></div>
++                    <p class="warp-hint">[ , ] медленнее &nbsp; [ . ] быстрее</p>
+                 </div>
+                 <div class="ui-panel" id="panel-target" style="display: none;">
+                     <h3>SELECTED TARGET</h3>
+diff --git a/js/engine/SystemStore.js b/js/engine/SystemStore.js
+new file mode 100644
+index 0000000..ed79124
+--- /dev/null
++++ b/js/engine/SystemStore.js
+@@ -0,0 +1,184 @@
++// js/engine/SystemStore.js
++// Хранилище сохранённых систем (папка systems/).
++//
++// Страница отдаётся статическим сервером (Live Server), поэтому напрямую писать
++// файлы на диск она не может. Есть два режима:
++//
++//  1. ПАПКА (Chrome / Edge / Opera): один раз выбираешь папку systems через
++//     системный диалог — дальше менюшка видит все *.json в ней и сохраняет
++//     изменения прямо в файлы. Доступ запоминается между запусками
++//     (браузер может лишь попросить подтвердить его одним кликом).
++//  2. МАНИФЕСТ (любой браузер / хостинг): список берётся из systems/index.json,
++//     системы читаются обычным fetch. Писать на диск нельзя — "сохранить"
++//     скачивает файл, который надо положить в systems/ вручную.
++
++const DB_NAME = 'astro-nav';
++const DB_STORE = 'handles';
++const DB_KEY = 'systems-dir';
++
++const MANIFEST_URL = 'systems/index.json';
++const SYSTEMS_DIR_URL = 'systems/';
++const MANIFEST_FILE = 'index.json'; // служебный файл, системой не является
++
++// --- Мини-обёртка над IndexedDB для хранения дескриптора папки ---
++
++function openDb() {
++    return new Promise((resolve, reject) => {
++        const req = indexedDB.open(DB_NAME, 1);
++        req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
++        req.onsuccess = () => resolve(req.result);
++        req.onerror = () => reject(req.error);
++    });
++}
++
++async function idbGet(key) {
++    const db = await openDb();
++    return new Promise((resolve, reject) => {
++        const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(key);
++        req.onsuccess = () => resolve(req.result);
++        req.onerror = () => reject(req.error);
++    });
++}
++
++async function idbSet(key, value) {
++    const db = await openDb();
++    return new Promise((resolve, reject) => {
++        const tx = db.transaction(DB_STORE, 'readwrite');
++        tx.objectStore(DB_STORE).put(value, key);
++        tx.oncomplete = () => resolve();
++        tx.onerror = () => reject(tx.error);
++    });
++}
++
++/** Приводит введённое имя к безопасному имени файла вида "name.json". */
++export function toSafeFileName(raw) {
++    let name = String(raw || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
++    name = name.replace(/^\.+/, '');              // без скрытых/служебных имён
++    if (!name) return null;
++    if (!/\.json$/i.test(name)) name += '.json';
++    if (name.toLowerCase() === MANIFEST_FILE) return null;
++    return name;
++}
++
++export class SystemStore {
++    constructor() {
++        this.dir = null;               // FileSystemDirectoryHandle, если выбран
++        this.permission = 'none';      // 'none' | 'prompt' | 'granted' | 'denied'
++        this.canPickFolder = typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function';
++    }
++
++    get folderName() { return this.dir ? this.dir.name : null; }
++    get writable() { return !!this.dir && this.permission === 'granted'; }
++
++    /** Восстанавливает ранее выбранную папку (без диалогов). */
++    async init() {
++        if (!this.canPickFolder) return;
++        try {
++            const handle = await idbGet(DB_KEY);
++            if (handle) {
++                this.dir = handle;
++                await this.refreshPermission();
++            }
++        } catch (err) {
++            console.warn('[SystemStore] не удалось восстановить папку:', err);
++        }
++    }
++
++    async refreshPermission() {
++        if (!this.dir) { this.permission = 'none'; return this.permission; }
++        try {
++            this.permission = await this.dir.queryPermission({ mode: 'readwrite' });
++        } catch {
++            this.permission = 'denied';
++        }
++        return this.permission;
++    }
++
++    /**
++     * Подключает папку. Вызывать ТОЛЬКО из обработчика клика (нужен жест пользователя):
++     * если папка уже запомнена — просит разрешение, иначе открывает диалог выбора.
++     */
++    async connect() {
++        if (!this.canPickFolder) throw new Error('Браузер не поддерживает доступ к папкам (нужен Chrome / Edge)');
++
++        if (this.dir && this.permission !== 'granted') {
++            const res = await this.dir.requestPermission({ mode: 'readwrite' });
++            this.permission = res;
++            if (res === 'granted') return;
++            // разрешение не дали — предлагаем выбрать папку заново
++        }
++        this.dir = await window.showDirectoryPicker({ id: 'astro-nav-systems', mode: 'readwrite' });
++        this.permission = 'granted';
++        try { await idbSet(DB_KEY, this.dir); } catch (err) {
++            console.warn('[SystemStore] не удалось запомнить папку:', err);
++        }
++    }
++
++    /** Список систем: { mode: 'folder' | 'manifest' | 'none', files: [имена] }. */
++    async list() {
++        if (this.writable) {
++            const files = [];
++            for await (const [name, handle] of this.dir.entries()) {
++                if (handle.kind === 'file' && /\.json$/i.test(name) && name.toLowerCase() !== MANIFEST_FILE) {
++                    files.push(name);
++                }
++            }
++            files.sort((a, b) => a.localeCompare(b, 'ru'));
++            return { mode: 'folder', files };
++        }
++
++        try {
++            const res = await fetch(MANIFEST_URL, { cache: 'no-store' });
++            if (res.ok) {
++                const manifest = await res.json();
++                const raw = Array.isArray(manifest) ? manifest : manifest.systems;
++                const files = (Array.isArray(raw) ? raw : [])
++                    .map(f => String(f))
++                    .filter(f => /\.json$/i.test(f) && f.toLowerCase() !== MANIFEST_FILE);
++                return { mode: 'manifest', files };
++            }
++        } catch (err) {
++            console.warn('[SystemStore] манифест недоступен:', err);
++        }
++        return { mode: 'none', files: [] };
++    }
++
++    /** Читает и разбирает JSON системы. */
++    async read(file) {
++        if (this.writable) {
++            const handle = await this.dir.getFileHandle(file);
++            return JSON.parse(await (await handle.getFile()).text());
++        }
++        const res = await fetch(SYSTEMS_DIR_URL + encodeURIComponent(file), { cache: 'no-store' });
++        if (!res.ok) throw new Error(`не удалось загрузить ${file} (HTTP ${res.status})`);
++        return JSON.parse(await res.text());
++    }
++
++    /**
++     * Сохраняет систему. Возвращает 'folder', если файл записан в папку,
++     * или 'download', если пришлось скачать (папка не подключена).
++     */
++    async write(file, data) {
++        const text = JSON.stringify(data, null, 2);
++
++        if (this.writable) {
++            const handle = await this.dir.getFileHandle(file, { create: true });
++            const stream = await handle.createWritable();
++            try {
++                await stream.write(text);
++            } finally {
++                await stream.close();
++            }
++            return 'folder';
++        }
++
++        const blob = new Blob([text], { type: 'application/json' });
++        const url = URL.createObjectURL(blob);
++        const a = document.createElement('a');
++        a.href = url;
++        a.download = file;
++        a.click();
++        URL.revokeObjectURL(url);
++        return 'download';
++    }
++}
+diff --git a/js/engine/TimeManager.js b/js/engine/TimeManager.js
+index 607932b..023842f 100644
+--- a/js/engine/TimeManager.js
++++ b/js/engine/TimeManager.js
+@@ -1,22 +1,34 @@
+ // js/engine/TimeManager.js
+ 
++// Ступени тайм-варпа — как "on-rails" варп в KSP: 1, 5, 10, 50, 100, 1000, 10000, 100000.
++// Два верхних (1M, 10M) добавлены как в моде Real Solar System для KSP: система
++// в реальном масштабе в ~10 раз больше кербинской, и 100000x для неё мало
++// (год на орбите Земли при 100000x — ~5 минут, а Нептун — почти 14 часов).
++// Чтобы изменить набор ступеней, достаточно поправить этот массив.
++export const WARP_STEPS = [1, 5, 10, 50, 100, 1000, 10000, 100000, 1000000, 10000000];
++
++// Защита от скачка времени после возврата во вкладку / подвисания: при
++// большом множителе один "длинный" кадр превратился бы в годы симуляции.
++const MAX_REAL_DELTA = 0.25;
++
+ export class TimeManager {
+     constructor() {
+         this.time = 0;           // Внутреннее время симуляции
+         this.timeScale = 1;      // Множитель времени (1x, 10x и т.д.)
++        this.warpIndex = 0;      // Индекс текущей ступени в WARP_STEPS
+         this.isPaused = false;   // Состояние паузы
++        this.lastDelta = 0;      // Сколько секунд симуляции прошло в последнем кадре
+         this.lastFrameTime = performance.now();
+     }
+ 
+     update() {
+         const currentFrameTime = performance.now();
+         // Разница в секундах между кадрами (обычно ~0.016с для 60fps)
+-        const deltaTime = (currentFrameTime - this.lastFrameTime) / 1000; 
++        const deltaTime = Math.min((currentFrameTime - this.lastFrameTime) / 1000, MAX_REAL_DELTA);
+         this.lastFrameTime = currentFrameTime;
+ 
+-        if (!this.isPaused) {
+-            this.time += deltaTime * this.timeScale;
+-        }
++        this.lastDelta = this.isPaused ? 0 : deltaTime * this.timeScale;
++        this.time += this.lastDelta;
+     }
+ 
+     togglePause() {
+@@ -26,6 +38,20 @@ export class TimeManager {
+ 
+     setTimeScale(scale) {
+         this.timeScale = scale;
++        const idx = WARP_STEPS.indexOf(scale);
++        if (idx !== -1) this.warpIndex = idx;
++    }
++
++    // Выбор ступени по индексу (с ограничением по краям). Возвращает итоговый индекс.
++    setWarpIndex(index) {
++        this.warpIndex = Math.max(0, Math.min(WARP_STEPS.length - 1, index));
++        this.timeScale = WARP_STEPS[this.warpIndex];
++        return this.warpIndex;
++    }
++
++    // Шаг вверх/вниз по ступеням (+1 / -1), как клавиши "." и "," в KSP.
++    stepWarp(direction) {
++        return this.setWarpIndex(this.warpIndex + direction);
+     }
+ 
+     addRandomTime(minDays = 10, maxDays = 100) {
+@@ -33,4 +59,4 @@ export class TimeManager {
+         const jump = minDays + Math.random() * (maxDays - minDays);
+         this.time += jump * 100; // Условный коэффициент для заметного сдвига
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/js/main.js b/js/main.js
+index 7494dce..4c0f36a 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -1,13 +1,15 @@
+ // js/main.js
+ import { Renderer } from './ui/Renderer.js';
+-import { TimeManager } from './engine/TimeManager.js';
++import { TimeManager, WARP_STEPS } from './engine/TimeManager.js';
+ import { CelestialBody } from './entities/CelestialBody.js';
+ import { Ship } from './entities/Ship.js';
+ import { Editor } from './ui/Editor.js';
+ import { Inspector } from './ui/Inspector.js';
+ import { OrbitTool } from './ui/OrbitTool.js';
++import { SystemsMenu } from './ui/SystemsMenu.js';
++import { SystemStore } from './engine/SystemStore.js';
+ import { generateOrbitPath, getTimeAtAnomaly } from './physics/Kepler.js';
+-import { entityBeltsBlockSegment } from './physics/Belts.js';
++import { entityBeltsBlockSegment } from './physics/belts.js';
+ 
+ const renderer = new Renderer('star-map');
+ const timeManager = new TimeManager();
+@@ -71,7 +73,7 @@ const uiTime = document.getElementById('ui-time');
+ const uiWarp = document.getElementById('ui-warp');
+ const btnPause = document.getElementById('btn-pause');
+ const btnRand = document.getElementById('btn-rand');
+-const warpButtons = document.querySelectorAll('.btn-warp');
++const warpContainer = document.getElementById('warp-buttons');
+ const uiTrackedCount = document.getElementById('ui-tracked-count');
+ const btnBurn = document.getElementById('btn-burn');
+ const btnCopyTelemetry = document.getElementById('btn-copy-telemetry');
+@@ -152,6 +154,13 @@ const editor = new Editor(systemEntities, timeManager, () => {
+     }
+ });
+ 
++// --- МЕНЮ СОХРАНЁННЫХ СИСТЕМ (папка systems/) ---
++const systemsMenu = new SystemsMenu(document.getElementById('systems-menu'), {
++    store: new SystemStore(),
++    serialize: () => editor.serialize(),
++    load: (data) => editor.loadFromData(data)
++});
++
+ // --- ИНЛАЙНОВЫЙ ИНСПЕКТОР И ИНСТРУМЕНТ ОРБИТ ---
+ 
+ // Общий колбэк на любое структурное изменение системы: подчищает повисшие
+@@ -465,12 +474,35 @@ btnPause.addEventListener('click', () => {
+ 
+ btnRand.addEventListener('click', () => timeManager.addRandomTime());
+ 
+-warpButtons.forEach(btn => {
+-    btn.addEventListener('click', (e) => {
+-        const warp = parseInt(e.target.dataset.warp);
+-        timeManager.setTimeScale(warp);
+-        uiWarp.innerText = `x${warp}`;
++// --- ТАЙМ-ВАРП: фиксированные ступени (см. WARP_STEPS) ---
++const shortWarpLabel = (w) => w >= 1000000 ? `${w / 1000000}M` : (w >= 1000 ? `${w / 1000}k` : `${w}`);
++
++WARP_STEPS.forEach((w, i) => {
++    const btn = document.createElement('button');
++    btn.className = 'btn btn-warp';
++    btn.dataset.warpIndex = String(i);
++    btn.textContent = `${shortWarpLabel(w)}x`;
++    btn.title = `${w.toLocaleString('ru-RU')}x`;
++    btn.addEventListener('click', () => applyWarpIndex(i));
++    warpContainer.appendChild(btn);
++});
++
++function applyWarpIndex(i) {
++    const idx = timeManager.setWarpIndex(i);
++    uiWarp.innerText = `${WARP_STEPS[idx].toLocaleString('ru-RU')}x`;
++    warpContainer.querySelectorAll('.btn-warp').forEach(b => {
++        b.classList.toggle('active', Number(b.dataset.warpIndex) === idx);
+     });
++}
++applyWarpIndex(0);
++
++// Клавиши как в KSP: "." — быстрее, "," — медленнее (не срабатывают при вводе в поля)
++window.addEventListener('keydown', (e) => {
++    const t = e.target;
++    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
++    if (e.ctrlKey || e.metaKey || e.altKey) return;
++    if (e.key === '.' || e.key === 'ю') applyWarpIndex(timeManager.warpIndex + 1);
++    else if (e.key === ',' || e.key === 'б') applyWarpIndex(timeManager.warpIndex - 1);
+ });
+ 
+ // УДАЛЕНО: второй обработчик btn-burn. Он пушил узел со схемой {time, dvX, dvY},
+@@ -533,6 +565,9 @@ function isInLadarCone(observerX, observerY, targetX, targetY, azDeg) {
+ }
+ 
+ // --- ГЛАВНЫЙ ЦИКЛ ---
++const MAX_PHYSICS_STEP = 600;      // макс. шаг физики, секунд симуляции
++const MAX_PHYSICS_SUBSTEPS = 500;  // потолок подшагов за кадр (защита от просадки FPS)
++
+ function renderLoop() {
+     timeManager.update();
+     uiTime.innerText = formatTime(timeManager.time);
+@@ -540,7 +575,19 @@ function renderLoop() {
+     renderer.clear();
+ 
+     const rootEntity = systemEntities.find(e => !e.parent) || sun;
+-    rootEntity.updatePosition(timeManager.time, systemEntities);
++
++    // На высоких ступенях варпа за один кадр проходят часы и дни симуляции.
++    // Позиции считаются аналитически (Кеплер), но проверка границ сфер влияния
++    // и исполнение манёвров идут по шагам времени — при одном огромном шаге
++    // корабль мог бы "перепрыгнуть" небольшую SoI целиком. Поэтому большой
++    // кадр разбивается на подшаги. При обычной скорости подшаг один (как раньше).
++    const frameEnd = timeManager.time;
++    const frameDelta = timeManager.lastDelta;
++    const subSteps = Math.max(1, Math.min(MAX_PHYSICS_SUBSTEPS, Math.ceil(frameDelta / MAX_PHYSICS_STEP)));
++    for (let i = 1; i < subSteps; i++) {
++        rootEntity.updatePosition(frameEnd - frameDelta + frameDelta * i / subSteps, systemEntities);
++    }
++    rootEntity.updatePosition(frameEnd, systemEntities);
+     rootEntity.updateRenderPosition(viewObserver, timeManager.time, C_SPEED);
+ 
+     // Сначала рисуем зоны сенсоров (чтобы они были под кораблями)
+@@ -685,5 +732,4 @@ function renderLoop() {
+     requestAnimationFrame(renderLoop);
+ }
+ 
+-document.querySelector('[data-warp="1"]').classList.add('active');
+ renderLoop();
+\ No newline at end of file
+diff --git a/js/ui/Editor.js b/js/ui/Editor.js
+index 2f455ea..a991aa7 100644
+--- a/js/ui/Editor.js
++++ b/js/ui/Editor.js
+@@ -255,7 +255,9 @@ export class Editor {
+     // Формат файла v2: { version: 2, simTime: <время симуляции>, entities: [...] }
+     // Это позволяет при загрузке восстановить не только орбитальные параметры,
+     // но и точное положение тел на орбитах в момент сохранения.
+-    exportJSON() {
++    // Собирает объект сохранения (формат v2). Используется и экспортом в файл,
++    // и меню систем (js/ui/SystemsMenu.js) для сохранения в папку systems.
++    serialize() {
+         const entities = this.entities.map(e => ({
+             name: e.name, type: e.type, radius: e.radius,
+             parent: e.parent ? e.parent.name : null, 
+@@ -268,11 +270,15 @@ export class Editor {
+             belts: (e.belts && e.belts.length) ? e.belts.map(b => ({ distance: b.distance, width: b.width })) : undefined
+         }));
+ 
+-        const data = {
++        return {
+             version: 2,
+             simTime: this.timeManager ? this.timeManager.time : 0,
+             entities
+         };
++    }
++
++    exportJSON() {
++        const data = this.serialize();
+ 
+         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+         const url = URL.createObjectURL(blob);
+@@ -282,93 +288,106 @@ export class Editor {
+         URL.revokeObjectURL(url);
+     }
+ 
+-    importJSON(event) {
+-    const file = event.target.files[0];
+-    if (!file) return;
+-
+-    const reader = new FileReader();
+-    reader.onload = (e) => {
+-        try {
+-            const parsed = JSON.parse(e.target.result);
+-
+-            // Поддержка двух форматов:
+-            // - Новый (v2): { version: 2, simTime: N, entities: [...] }
+-            // - Старый: просто массив сущностей, без данных о времени.
+-            //   В этом случае время симуляции не трогаем — грузится "по старинке".
+-            const isNewFormat = !Array.isArray(parsed) && parsed && Array.isArray(parsed.entities);
+-            const data = isNewFormat ? parsed.entities : parsed;
+-
+-            this.entities.length = 0;
+-
+-            const dataByName = new Map(data.map(d => [d.name, d]));
+-            const created = new Map();
+-
+-            // Создаём объекты сверху вниз: сначала родитель, потом дети.
+-            // Это гарантирует что конструктор получит правильный parent.mu
+-            // и корректно посчитает period, soi и orbitalHistory[0].period
+-            const build = (name, parentObj) => {
+-                if (created.has(name)) return;
+-                const d = dataByName.get(name);
+-                if (!d) return;
+-
+-                const mu     = d.mu     !== undefined ? d.mu     : (d.mass !== undefined ? d.mass : 3947.84);
+-                const offset = d.offset !== undefined ? d.offset : 0;
+-                const omega  = d.omega  !== undefined ? d.omega  : 0;
+-
+-                let obj;
+-                if (d.type === 'ship') {
+-                    obj = new Ship(d.name, d.shipClass || "DEFAULT", parentObj, d.a, d.e, offset, omega);
+-                    if (d.radarRange !== undefined) obj.radarRange = d.radarRange;
+-                    if (d.ladarRange !== undefined) obj.ladarRange = d.ladarRange;
+-                    if (d.magRange   !== undefined) obj.magRange   = d.magRange;
+-                } else {
+-                    obj = new CelestialBody(d.name, d.type, d.radius, parentObj, d.a, d.e, offset, omega, mu);
+-                    if (d.spriteClass) obj.spriteClass = d.spriteClass;
+-                }
+-                if (d.color) obj.color = d.color;
++    // Загружает систему из уже разобранного JSON (формат v2 или старый массив).
++    // Бросает исключение при неверной структуре — вызывающий показывает ошибку.
++    // Текущая система стирается только ПОСЛЕ проверки, что в файле есть что загружать.
++    loadFromData(parsed) {
++        // Поддержка двух форматов:
++        // - Новый (v2): { version: 2, simTime: N, entities: [...] }
++        // - Старый: просто массив сущностей, без данных о времени.
++        //   В этом случае время симуляции не трогаем — грузится "по старинке".
++        const isNewFormat = !Array.isArray(parsed) && parsed && Array.isArray(parsed.entities);
++        const data = isNewFormat ? parsed.entities : parsed;
++
++        if (!Array.isArray(data) || data.length === 0) {
++            throw new Error('в файле нет ни одного объекта системы');
++        }
++        if (!data.some(d => d && !d.parent)) {
++            throw new Error('в файле нет корневого объекта (звезды без parent)');
++        }
+ 
+-                // Восстанавливаем пояса/кольца (плоский массив {distance, width})
+-                if (Array.isArray(d.belts)) {
+-                    obj.belts = d.belts
+-                        .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0 }))
+-                        .filter(b => b.width > 0);
+-                }
++        this.entities.length = 0;
++
++        const dataByName = new Map(data.map(d => [d.name, d]));
++        const created = new Map();
++
++        // Создаём объекты сверху вниз: сначала родитель, потом дети.
++        // Это гарантирует что конструктор получит правильный parent.mu
++        // и корректно посчитает period, soi и orbitalHistory[0].period
++        const build = (name, parentObj) => {
++            if (created.has(name)) return;
++            const d = dataByName.get(name);
++            if (!d) return;
++
++            const mu     = d.mu     !== undefined ? d.mu     : (d.mass !== undefined ? d.mass : 3947.84);
++            const offset = d.offset !== undefined ? d.offset : 0;
++            const omega  = d.omega  !== undefined ? d.omega  : 0;
++
++            let obj;
++            if (d.type === 'ship') {
++                obj = new Ship(d.name, d.shipClass || "DEFAULT", parentObj, d.a, d.e, offset, omega);
++                if (d.radarRange !== undefined) obj.radarRange = d.radarRange;
++                if (d.ladarRange !== undefined) obj.ladarRange = d.ladarRange;
++                if (d.magRange   !== undefined) obj.magRange   = d.magRange;
++            } else {
++                obj = new CelestialBody(d.name, d.type, d.radius, parentObj, d.a, d.e, offset, omega, mu);
++                if (d.spriteClass) obj.spriteClass = d.spriteClass;
++            }
++            if (d.color) obj.color = d.color;
+ 
+-                // Восстанавливаем направление обращения (важно для точного положения на орбите)
+-                if (d.direction !== undefined) {
+-                    obj.direction = d.direction;
+-                    obj.orbitalHistory[0].direction = d.direction;
+-                }
++            // Восстанавливаем пояса/кольца (плоский массив {distance, width})
++            if (Array.isArray(d.belts)) {
++                obj.belts = d.belts
++                    .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0 }))
++                    .filter(b => b.width > 0);
++            }
+ 
+-                created.set(name, obj);
+-                this.entities.push(obj);
++            // Восстанавливаем направление обращения (важно для точного положения на орбите)
++            if (d.direction !== undefined) {
++                obj.direction = d.direction;
++                obj.orbitalHistory[0].direction = d.direction;
++            }
+ 
+-                // Рекурсивно создаём детей этого объекта
+-                for (const childD of data) {
+-                    if (childD.parent === name) {
+-                        build(childD.name, obj);
+-                    }
+-                }
+-            };
++            created.set(name, obj);
++            this.entities.push(obj);
+ 
+-            // Стартуем с корневых объектов (без родителя)
+-            for (const d of data) {
+-                if (!d.parent) build(d.name, null);
++            // Рекурсивно создаём детей этого объекта
++            for (const childD of data) {
++                if (childD.parent === name) {
++                    build(childD.name, obj);
++                }
+             }
++        };
+ 
+-            // Восстанавливаем время симуляции (только для нового формата),
+-            // чтобы небесные тела оказались ровно там же, где были при сохранении.
+-            if (isNewFormat && this.timeManager && typeof parsed.simTime === 'number') {
+-                this.timeManager.time = parsed.simTime;
+-            }
++        // Стартуем с корневых объектов (без родителя)
++        for (const d of data) {
++            if (!d.parent) build(d.name, null);
++        }
+ 
+-            this.renderList();
+-            this.formContainer.innerHTML = '';
+-            this.onUpdate();
+-        } catch (err) {
+-            alert("Ошибка чтения файла: " + err.message);
++        // Восстанавливаем время симуляции (только для нового формата),
++        // чтобы небесные тела оказались ровно там же, где были при сохранении.
++        if (isNewFormat && this.timeManager && typeof parsed.simTime === 'number') {
++            this.timeManager.time = parsed.simTime;
+         }
+-    };
+-    reader.readAsText(file);
++
++        this.renderList();
++        this.formContainer.innerHTML = '';
++        this.onUpdate();
++    }
++
++    importJSON(event) {
++        const file = event.target.files[0];
++        if (!file) return;
++
++        const reader = new FileReader();
++        reader.onload = (e) => {
++            try {
++                this.loadFromData(JSON.parse(e.target.result));
++            } catch (err) {
++                alert("Ошибка чтения файла: " + err.message);
++            }
++            event.target.value = ''; // чтобы тот же файл можно было выбрать повторно
++        };
++        reader.readAsText(file);
++    }
+ }
+-}
+\ No newline at end of file
+diff --git a/js/ui/Renderer.js b/js/ui/Renderer.js
+index ecf3743..cdd7c3a 100644
+--- a/js/ui/Renderer.js
++++ b/js/ui/Renderer.js
+@@ -356,7 +356,18 @@ export class Renderer {
+         this.maskCtx.fillStyle = 'rgba(0,0,0,1)'; // Цвет не важен, он работает как стерка
+ 
+         systemEntities.forEach(body => {
+-            if (body.type === 'ship' || body.type === 'station' || body === entity) return;
++            if (body.type === 'ship' || body === entity) return;
++
++            // Пояса/кольца — у любого не-корабля и ДО проверок самого тела: наблюдатель
++            // может находиться внутри пояса или в его "дырке", и это тоже должно резать зону.
++            if (body.belts && body.belts.length) {
++                for (const belt of body.belts) {
++                    this.eraseBeltOcclusion(entity.renderX, entity.renderY, body.renderX, body.renderY,
++                                            belt.distance, belt.distance + belt.width);
++                }
++            }
++
++            if (body.type === 'station') return; // Станции малы, радиусом не затеняют
+ 
+             const dx = body.renderX - entity.renderX;
+             const dy = body.renderY - entity.renderY;
+@@ -400,20 +411,6 @@ export class Renderer {
+             this.maskCtx.fill();
+             this.maskCtx.lineWidth = 2;
+             this.maskCtx.stroke();
+-
+-            // НОВОЕ: Астероидные пояса/кольца этого тела тоже отбрасывают тень
+-            // для радара/ладара — по внешнему радиусу пояса, тем же способом,
+-            // что и само тело. ПРИБЛИЖЕНИЕ: пояс на время отрисовки тени
+-            // трактуется как сплошной диск радиусом (distance+width) — дырка
+-            // внутри пояса на эту тень не влияет. Точная (кольцевая) геометрия
+-            // используется отдельно для самой детекции — см. isLineOfSightClear
+-            // в main.js и js/physics/Belts.js.
+-            if (body.belts && body.belts.length) {
+-                for (const belt of body.belts) {
+-                    this.eraseBeltShadow(entity.renderX, entity.renderY, body.renderX, body.renderY,
+-                                         belt.distance + belt.width);
+-                }
+-            }
+         });
+ 
+         // Возвращаем режим в норму
+@@ -423,47 +420,72 @@ export class Renderer {
+         this.ctx.drawImage(this.maskCanvas, 0, 0);
+     }
+ 
+-    // Стирает на maskCtx конус тени, который отбрасывает пояс радиусом r
+-    // (наружный край пояса), если смотреть из точки (apexX, apexY) в сторону
+-    // центра пояса (cx, cy). Та же тангенциальная математика, что и для тел,
+-    // вынесена отдельно, т.к. используется и для основного тела, и для
+-    // произвольного числа его поясов.
+-    eraseBeltShadow(apexX, apexY, cx, cy, r) {
++    // Вырезает из зоны радара/ладара (maskCtx) то, что не видно из точки (apexX, apexY)
++    // из-за пояса [rIn, rOut] с центром (cx, cy). Тот же случай, что и в
++    // isLineOfSightClear (js/physics/belts.js): сигнал не проходит через полосу пояса.
++    //  - наблюдатель СНАРУЖИ (d > rOut): пояс работает как сплошной диск радиуса rOut —
++    //    стираем сам диск и конус тени за ним (для внешнего наблюдателя это точная модель:
++    //    любой луч, коснувшийся диска, пересекает полосу пояса);
++    //  - наблюдатель В ПОЛОСЕ (rIn < d <= rOut): он внутри поля обломков — слеп во все стороны;
++    //  - наблюдатель В "ДЫРКЕ" (d <= rIn): виден только диск радиуса rIn, всё за пределами
++    //    внутреннего края пояса закрыто.
++    eraseBeltOcclusion(apexX, apexY, cx, cy, rIn, rOut) {
++        if (rOut <= rIn) return;
++        const ctx = this.maskCtx;
++        const W = this.maskCanvas.width, H = this.maskCanvas.height;
+         const dx = cx - apexX, dy = cy - apexY;
+-        const dist = Math.hypot(dx, dy);
+-        if (dist <= r) return; // наблюдатель внутри пояса — тень вырождена
+-
+-        const angle = Math.atan2(dy, dx);
+-        const theta = Math.asin(r / dist);
+-        const tangentDist = Math.sqrt(dist * dist - r * r);
+-
+-        const t1x = apexX + tangentDist * Math.cos(angle - theta);
+-        const t1y = apexY + tangentDist * Math.sin(angle - theta);
+-        const t2x = apexX + tangentDist * Math.cos(angle + theta);
+-        const t2y = apexY + tangentDist * Math.sin(angle + theta);
+-
+-        const L = 10000;
+-        const p1x = t1x + L * Math.cos(angle - theta);
+-        const p1y = t1y + L * Math.sin(angle - theta);
+-        const p2x = t2x + L * Math.cos(angle + theta);
+-        const p2y = t2y + L * Math.sin(angle + theta);
+-
+-        const sT1 = this.toScreen(t1x, t1y), sT2 = this.toScreen(t2x, t2y);
+-        const sP1 = this.toScreen(p1x, p1y), sP2 = this.toScreen(p2x, p2y);
++        const d = Math.hypot(dx, dy);
+         const sC = this.toScreen(cx, cy);
+ 
+-        this.maskCtx.beginPath();
+-        this.maskCtx.moveTo(sT1.x, sT1.y);
+-        this.maskCtx.lineTo(sP1.x, sP1.y);
+-        this.maskCtx.lineTo(sP2.x, sP2.y);
+-        this.maskCtx.lineTo(sT2.x, sT2.y);
+-        this.maskCtx.closePath();
+-        this.maskCtx.fill();
+-
+-        // И сам пояс целиком (внутри r), чтобы луч обрывался ровно по краю
+-        this.maskCtx.beginPath();
+-        this.maskCtx.arc(sC.x, sC.y, r * this.zoom, 0, Math.PI * 2);
+-        this.maskCtx.fill();
++        if (d > rOut) {
++            const angle = Math.atan2(dy, dx);
++            const theta = Math.asin(rOut / d);
++            const tangentDist = Math.sqrt(d * d - rOut * rOut);
++
++            const t1x = apexX + tangentDist * Math.cos(angle - theta);
++            const t1y = apexY + tangentDist * Math.sin(angle - theta);
++            const t2x = apexX + tangentDist * Math.cos(angle + theta);
++            const t2y = apexY + tangentDist * Math.sin(angle + theta);
++
++            const L = 10000;
++            const p1x = t1x + L * Math.cos(angle - theta);
++            const p1y = t1y + L * Math.sin(angle - theta);
++            const p2x = t2x + L * Math.cos(angle + theta);
++            const p2y = t2y + L * Math.sin(angle + theta);
++
++            const sT1 = this.toScreen(t1x, t1y), sT2 = this.toScreen(t2x, t2y);
++            const sP1 = this.toScreen(p1x, p1y), sP2 = this.toScreen(p2x, p2y);
++
++            ctx.beginPath();
++            ctx.moveTo(sT1.x, sT1.y);
++            ctx.lineTo(sP1.x, sP1.y);
++            ctx.lineTo(sP2.x, sP2.y);
++            ctx.lineTo(sT2.x, sT2.y);
++            ctx.closePath();
++            ctx.fill();
++
++            // И сам диск пояса (внутри rOut), чтобы луч обрывался ровно по краю
++            ctx.beginPath();
++            ctx.arc(sC.x, sC.y, rOut * this.zoom, 0, Math.PI * 2);
++            ctx.fill();
++            return;
++        }
++
++        if (d > rIn) {
++            // Внутри полосы пояса — стираем всё
++            ctx.beginPath();
++            ctx.rect(0, 0, W, H);
++            ctx.fill();
++            return;
++        }
++
++        // В "дырке": стираем всё, что снаружи окружности внутреннего края (even-odd: рамка минус круг)
++        const rPx = rIn * this.zoom;
++        ctx.beginPath();
++        ctx.rect(0, 0, W, H);
++        ctx.moveTo(sC.x + rPx, sC.y);
++        ctx.arc(sC.x, sC.y, rPx, 0, Math.PI * 2);
++        ctx.fill('evenodd');
+     }
+ 
+     drawLOSShadows(observer, systemEntities) {
+diff --git a/js/ui/SystemsMenu.js b/js/ui/SystemsMenu.js
+new file mode 100644
+index 0000000..7378bbf
+--- /dev/null
++++ b/js/ui/SystemsMenu.js
+@@ -0,0 +1,241 @@
++// js/ui/SystemsMenu.js
++// Меню сохранённых систем: список файлов из папки systems/, открытие по клику,
++// сохранение изменений обратно в тот же файл и "Сохранить как…" под новым именем.
++// Логика работы с диском — в js/engine/SystemStore.js.
++
++import { toSafeFileName } from '../engine/SystemStore.js';
++
++export class SystemsMenu {
++    /**
++     * deps: {
++     *   store,               // SystemStore
++     *   serialize(): object, // текущая система -> объект сохранения (Editor.serialize)
++     *   load(data): void,    // объект сохранения -> загрузить в симуляцию (Editor.loadFromData)
++     * }
++     */
++    constructor(container, deps) {
++        this.el = container;
++        this.store = deps.store;
++        this.serialize = deps.serialize;
++        this.load = deps.load;
++
++        this.listing = { mode: 'none', files: [] };
++        this.current = null;     // { file } — система, открытая из списка / сохранённая
++        this.snapshot = null;    // ключ состояния на момент последней загрузки/сохранения
++        this.busy = false;
++        this.msgTimer = null;
++
++        this.el.innerHTML = `
++            <div class="sys-menu">
++                <div id="sys-status" class="sys-status"></div>
++                <div id="sys-list" class="sys-list"></div>
++                <div id="sys-current" class="sys-current"></div>
++                <div class="sys-actions">
++                    <button type="button" id="sys-save" class="btn">СОХРАНИТЬ</button>
++                    <button type="button" id="sys-saveas" class="btn">КАК…</button>
++                    <button type="button" id="sys-refresh" class="btn" title="Обновить список">⟳</button>
++                </div>
++                <button type="button" id="sys-folder" class="btn sys-folder"></button>
++                <div id="sys-msg" class="sys-msg"></div>
++            </div>`;
++        this.$ = (id) => this.el.querySelector('#' + id);
++
++        this.$('sys-save').addEventListener('click', () => this.save());
++        this.$('sys-saveas').addEventListener('click', () => this.saveAs());
++        this.$('sys-refresh').addEventListener('click', () => this.refresh());
++        this.$('sys-folder').addEventListener('click', () => this.connectFolder());
++
++        // Ctrl+S — сохранить открытую систему (если ни одна не открыта, оставляем браузеру)
++        window.addEventListener('keydown', (e) => {
++            if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS' && this.current) {
++                e.preventDefault();
++                this.save();
++            }
++        });
++
++        // Индикатор "есть несохранённые изменения" — обновляем раз в секунду
++        setInterval(() => this.renderCurrent(), 1000);
++
++        this.init();
++    }
++
++    async init() {
++        await this.store.init();
++        await this.refresh();
++    }
++
++    // --- Состояние ---
++
++    stateKey() {
++        // Время симуляции в ключ не входит: сам ход времени — не "изменение системы"
++        return JSON.stringify(this.serialize().entities);
++    }
++
++    isDirty() {
++        return !!this.current && this.snapshot !== null && this.stateKey() !== this.snapshot;
++    }
++
++    markClean() {
++        this.snapshot = this.stateKey();
++    }
++
++    // --- Отрисовка ---
++
++    async refresh() {
++        try {
++            this.listing = await this.store.list();
++        } catch (err) {
++            this.listing = { mode: 'none', files: [] };
++            this.message(`Не удалось прочитать список: ${err.message}`, true);
++        }
++        this.renderStatus();
++        this.renderList();
++        this.renderCurrent();
++    }
++
++    renderStatus() {
++        const s = this.store;
++        let text;
++        let folderLabel = null;
++
++        if (s.writable) {
++            text = `ПАПКА: ${s.folderName} · запись разрешена`;
++            folderLabel = '[ СМЕНИТЬ ПАПКУ ]';
++        } else if (s.dir && s.permission === 'prompt') {
++            text = `ПАПКА «${s.folderName}» запомнена, нужно подтвердить доступ`;
++            folderLabel = `[ РАЗРЕШИТЬ ДОСТУП К «${s.folderName}» ]`;
++        } else if (s.canPickFolder) {
++            text = 'ПАПКА НЕ ПОДКЛЮЧЕНА · список из манифеста, «сохранить» скачивает файл';
++            folderLabel = '[ ПОДКЛЮЧИТЬ ПАПКУ systems ]';
++        } else {
++            text = 'БРАУЗЕР БЕЗ ДОСТУПА К ПАПКАМ · только чтение, «сохранить» скачивает файл';
++        }
++
++        this.$('sys-status').textContent = text;
++        const btn = this.$('sys-folder');
++        btn.style.display = folderLabel ? '' : 'none';
++        if (folderLabel) btn.textContent = folderLabel;
++    }
++
++    renderList() {
++        const list = this.$('sys-list');
++        list.innerHTML = '';
++
++        if (this.listing.files.length === 0) {
++            const empty = document.createElement('div');
++            empty.className = 'sys-empty';
++            empty.textContent = this.listing.mode === 'none'
++                ? 'СПИСОК НЕДОСТУПЕН — подключи папку systems'
++                : 'В ПАПКЕ НЕТ СИСТЕМ (*.json)';
++            list.appendChild(empty);
++            return;
++        }
++
++        for (const file of this.listing.files) {
++            const item = document.createElement('button');
++            item.type = 'button';
++            item.className = 'sys-item' + (this.current && this.current.file === file ? ' active' : '');
++            item.textContent = file.replace(/\.json$/i, '');
++            item.title = file;
++            item.addEventListener('click', () => this.open(file));
++            list.appendChild(item);
++        }
++    }
++
++    renderCurrent() {
++        const node = this.$('sys-current');
++        if (!this.current) {
++            node.textContent = 'ОТКРЫТА: — (рабочая система не из файла)';
++            node.classList.remove('dirty');
++            return;
++        }
++        const dirty = this.isDirty();
++        node.textContent = `ОТКРЫТА: ${this.current.file}${dirty ? '  ● ИЗМЕНЕНО' : ''}`;
++        node.classList.toggle('dirty', dirty);
++    }
++
++    message(text, isError = false) {
++        const node = this.$('sys-msg');
++        node.textContent = text;
++        node.classList.toggle('error', isError);
++        clearTimeout(this.msgTimer);
++        this.msgTimer = setTimeout(() => { node.textContent = ''; }, 6000);
++    }
++
++    // --- Действия ---
++
++    async connectFolder() {
++        try {
++            await this.store.connect();
++            await this.refresh();
++            this.message(`Папка подключена: ${this.store.folderName}`);
++        } catch (err) {
++            if (err && err.name === 'AbortError') return; // закрыл диалог выбора
++            this.message(`Не удалось подключить папку: ${err.message}`, true);
++        }
++    }
++
++    async open(file) {
++        if (this.busy) return;
++        if (this.isDirty() &&
++            !confirm(`В «${this.current.file}» есть несохранённые изменения.\nОткрыть «${file}» без сохранения?`)) {
++            return;
++        }
++
++        this.busy = true;
++        try {
++            const data = await this.store.read(file);
++            this.load(data);                 // бросает исключение при неверном файле — тогда ничего не меняется
++            this.current = { file };
++            this.markClean();
++            this.renderList();
++            this.renderCurrent();
++            this.message(`Загружено: ${file}`);
++        } catch (err) {
++            this.message(`Ошибка загрузки ${file}: ${err.message}`, true);
++        } finally {
++            this.busy = false;
++        }
++    }
++
++    async save() {
++        if (!this.current) return this.saveAs();
++        await this.writeAs(this.current.file);
++    }
++
++    async saveAs() {
++        const suggested = this.current ? this.current.file : 'new-system.json';
++        const raw = prompt('Имя файла системы:', suggested);
++        if (raw === null) return;
++
++        const file = toSafeFileName(raw);
++        if (!file) {
++            this.message('Недопустимое имя файла', true);
++            return;
++        }
++        const exists = this.listing.files.some(f => f.toLowerCase() === file.toLowerCase());
++        const isCurrent = this.current && this.current.file.toLowerCase() === file.toLowerCase();
++        if (exists && !isCurrent && !confirm(`Файл «${file}» уже есть. Перезаписать?`)) return;
++
++        await this.writeAs(file);
++    }
++
++    async writeAs(file) {
++        if (this.busy) return;
++        this.busy = true;
++        try {
++            const where = await this.store.write(file, this.serialize());
++            this.current = { file };
++            this.markClean();
++            await this.refresh();
++            const t = new Date().toLocaleTimeString('ru-RU');
++            this.message(where === 'folder'
++                ? `Сохранено: ${file} (${t})`
++                : `Скачан ${file} — положи его в папку systems/ (папка не подключена)`);
++        } catch (err) {
++            this.message(`Ошибка сохранения: ${err.message}`, true);
++        } finally {
++            this.busy = false;
++        }
++    }
++}
+diff --git a/systems/index.json b/systems/index.json
+new file mode 100644
+index 0000000..6cf83ff
+--- /dev/null
++++ b/systems/index.json
+@@ -0,0 +1,3 @@
++{
++  "systems": ["aqm-2k.json"]
++}
+-- 
+2.43.0
+

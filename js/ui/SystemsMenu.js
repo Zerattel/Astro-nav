@@ -4,6 +4,7 @@
 // Логика работы с диском — в js/engine/SystemStore.js.
 
 import { toSafeFileName } from '../engine/SystemStore.js';
+import { bakeNoosphereSystem, downloadNoosphereSystem } from '../engine/NoosphereExport.js';
 
 export class SystemsMenu {
     /**
@@ -35,6 +36,7 @@ export class SystemsMenu {
                     <button type="button" id="sys-saveas" class="btn">КАК…</button>
                     <button type="button" id="sys-refresh" class="btn" title="Обновить список">⟳</button>
                 </div>
+                <button type="button" id="sys-export-noosphere" class="btn sys-folder" style="margin-bottom: 5px;">Экспорт для Noosphere</button>
                 <button type="button" id="sys-folder" class="btn sys-folder"></button>
                 <div id="sys-msg" class="sys-msg"></div>
             </div>`;
@@ -43,6 +45,7 @@ export class SystemsMenu {
         this.$('sys-save').addEventListener('click', () => this.save());
         this.$('sys-saveas').addEventListener('click', () => this.saveAs());
         this.$('sys-refresh').addEventListener('click', () => this.refresh());
+        this.$('sys-export-noosphere').addEventListener('click', () => this.exportNoosphere());
         this.$('sys-folder').addEventListener('click', () => this.connectFolder());
 
         // Ctrl+S — сохранить открытую систему (если ни одна не открыта, оставляем браузеру)
@@ -163,6 +166,18 @@ export class SystemsMenu {
     }
 
     // --- Действия ---
+
+    exportNoosphere() {
+        if (this.busy) return;
+        try {
+            const data = bakeNoosphereSystem(this.serialize());
+            const name = this.current?.file.replace(/\.json$/i, '');
+            const file = downloadNoosphereSystem(data, name);
+            this.message(`Скачан ${file}. Помести его в каталог карт Noosphere.`);
+        } catch (err) {
+            this.message(`Не удалось экспортировать карту: ${err.message}`, true);
+        }
+    }
 
     async connectFolder() {
         try {

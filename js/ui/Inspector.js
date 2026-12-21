@@ -112,6 +112,9 @@ export class Inspector {
                 </div>
 
                 <div id="ins-body-fields">
+                    <label class="insp-f insp-wide">Описание для Noosphere
+                        <textarea id="ins-description" class="insp-input" rows="2"></textarea>
+                    </label>
                     <div class="insp-row">
                         <label class="insp-f insp-wide">СПРАЙТ-КЛАСС
                             <select id="ins-sprite" class="insp-input"></select>
@@ -163,6 +166,12 @@ export class Inspector {
         this.$('ins-type').addEventListener('change', () => this.applyType());
 
         this.$('ins-belt-add').addEventListener('click', () => this.addBelt());
+
+        this.$('ins-description').addEventListener('input', (event) => {
+            if (!this.entity || this.entity.type === 'ship') return;
+            this.entity.description = event.target.value;
+            this.deps.onChange();
+        });
 
         const live = ['ins-name', 'ins-color', 'ins-parent', 'ins-radius', 'ins-mu',
                       'ins-a', 'ins-e', 'ins-omega', 'ins-nu', 'ins-direction',
@@ -230,6 +239,7 @@ export class Inspector {
 
         if (full) {
             set('ins-name', entity.name);
+            set('ins-description', entity.description || '');
             set('ins-type', entity.type);
             set('ins-color', entity.color || '#ffffff');
             const idx = this.deps.getEntities().indexOf(entity.parent);
@@ -396,6 +406,17 @@ export class Inspector {
 
         list.querySelectorAll('.insp-belt-row').forEach(row => {
             const idx = parseInt(row.dataset.idx, 10);
+            const desc = document.createElement('input');
+            desc.type = 'text';
+            desc.className = 'insp-input';
+            desc.placeholder = 'Описание пояса для Noosphere';
+            desc.setAttribute('aria-label', desc.placeholder);
+            desc.value = entity.belts[idx].description || '';
+            desc.addEventListener('input', () => {
+                entity.belts[idx].description = desc.value;
+                this.deps.onChange();
+            });
+            row.after(desc);
             row.querySelector('.ins-belt-dist').addEventListener('change', (e) => this.applyBelt(idx, 'distance', e.target.value));
             row.querySelector('.ins-belt-width').addEventListener('change', (e) => this.applyBelt(idx, 'width', e.target.value));
             row.querySelector('.insp-belt-del').addEventListener('click', () => this.removeBelt(idx));

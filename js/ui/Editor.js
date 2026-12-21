@@ -265,9 +265,11 @@ export class Editor {
             a: e.a, e: e.e, offset: e.offset, omega: e.omega, mu: e.mu,
             direction: e.direction,
             color: e.color, spriteClass: e.spriteClass, shipClass: e.shipClass,
+            description: typeof e.description === 'string' && e.description.trim() ? e.description : undefined,
             radarRange: e.radarRange, ladarRange: e.ladarRange, magRange: e.magRange,
             // Пояса/кольца — плоский массив {distance, width}, привязки к орбите нет
-            belts: (e.belts && e.belts.length) ? e.belts.map(b => ({ distance: b.distance, width: b.width })) : undefined
+            belts: (e.belts && e.belts.length) ? e.belts.map(b => ({ distance: b.distance, width: b.width,
+                description: typeof b.description === 'string' && b.description.trim() ? b.description : undefined })) : undefined
         }));
 
         return {
@@ -334,11 +336,13 @@ export class Editor {
                 if (d.spriteClass) obj.spriteClass = d.spriteClass;
             }
             if (d.color) obj.color = d.color;
+            if (typeof d.description === 'string') obj.description = d.description;
 
             // Восстанавливаем пояса/кольца (плоский массив {distance, width})
             if (Array.isArray(d.belts)) {
                 obj.belts = d.belts
-                    .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0 }))
+                    .map(b => ({ distance: Number(b.distance) || 0, width: Number(b.width) || 0,
+                        description: typeof b.description === 'string' ? b.description : undefined }))
                     .filter(b => b.width > 0);
             }
 
